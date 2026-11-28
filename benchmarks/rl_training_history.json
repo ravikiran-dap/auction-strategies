@@ -1,0 +1,380 @@
+{
+  "bc_eval": {
+    "win_rate": 0.575,
+    "avg_score": 31722.34374999999,
+    "avg_margin": -191.07000000000681,
+    "avg_budget_util": 0.9453645833333333,
+    "fire_sales": 0
+  },
+  "updates": [
+    {
+      "update": 1,
+      "warmup": true,
+      "train_win_rate": 0.2857,
+      "train_ep_reward": 1.1262,
+      "std": 0.1108,
+      "elapsed_s": 34.0
+    },
+    {
+      "update": 2,
+      "warmup": true,
+      "train_win_rate": 0.4375,
+      "train_ep_reward": 1.4639,
+      "std": 0.1108,
+      "elapsed_s": 36.1
+    },
+    {
+      "update": 3,
+      "warmup": true,
+      "train_win_rate": 0.3913,
+      "train_ep_reward": 1.3647,
+      "std": 0.1108,
+      "elapsed_s": 38.1
+    },
+    {
+      "update": 4,
+      "warmup": true,
+      "train_win_rate": 0.4,
+      "train_ep_reward": 1.3943,
+      "std": 0.1108,
+      "elapsed_s": 40.2
+    },
+    {
+      "update": 5,
+      "warmup": true,
+      "train_win_rate": 0.4,
+      "train_ep_reward": 1.3734,
+      "std": 0.1108,
+      "elapsed_s": 42.3
+    },
+    {
+      "update": 6,
+      "warmup": true,
+      "train_win_rate": 0.32,
+      "train_ep_reward": 0.926,
+      "std": 0.1108,
+      "elapsed_s": 44.2,
+      "val": {
+        "win_rate": 0.45,
+        "avg_score": 31582.876249999994,
+        "avg_margin": -83.23625000000865,
+        "avg_budget_util": 0.9463541666666667,
+        "fire_sales": 0
+      }
+    },
+    {
+      "update": 7,
+      "warmup": false,
+      "train_win_rate": 0.36,
+      "train_ep_reward": 1.0128,
+      "std": 0.1107,
+      "elapsed_s": 55.0
+    },
+    {
+      "update": 8,
+      "warmup": false,
+      "train_win_rate": 0.36,
+      "train_ep_reward": 0.6404,
+      "std": 0.1107,
+      "elapsed_s": 57.1
+    },
+    {
+      "update": 9,
+      "warmup": false,
+      "train_win_rate": 0.28,
+      "train_ep_reward": 0.4356,
+      "std": 0.1107,
+      "elapsed_s": 59.0
+    },
+    {
+      "update": 10,
+      "warmup": false,
+      "train_win_rate": 0.28,
+      "train_ep_reward": 0.5157,
+      "std": 0.1108,
+      "elapsed_s": 61.2
+    },
+    {
+      "update": 11,
+      "warmup": false,
+      "train_win_rate": 0.28,
+      "train_ep_reward": 1.011,
+      "std": 0.1108,
+      "elapsed_s": 63.4
+    },
+    {
+      "update": 12,
+      "warmup": false,
+      "train_win_rate": 0.28,
+      "train_ep_reward": 1.1864,
+      "std": 0.1108,
+      "elapsed_s": 65.3,
+      "val": {
+        "win_rate": 0.55,
+        "avg_score": 31927.03999999999,
+        "avg_margin": 153.90374999999176,
+        "avg_budget_util": 0.9530208333333333,
+        "fire_sales": 0
+      }
+    },
+    {
+      "update": 13,
+      "warmup": false,
+      "train_win_rate": 0.36,
+      "train_ep_reward": 1.4027,
+      "std": 0.1107,
+      "elapsed_s": 76.7
+    },
+    {
+      "update": 14,
+      "warmup": false,
+      "train_win_rate": 0.44,
+      "train_ep_reward": 1.5054,
+      "std": 0.1107,
+      "elapsed_s": 78.7
+    },
+    {
+      "update": 15,
+      "warmup": false,
+      "train_win_rate": 0.4,
+      "train_ep_reward": 1.3123,
+      "std": 0.1108,
+      "elapsed_s": 80.8
+    },
+    {
+      "update": 16,
+      "warmup": false,
+      "train_win_rate": 0.4,
+      "train_ep_reward": 1.3435,
+      "std": 0.1108,
+      "elapsed_s": 82.8
+    },
+    {
+      "update": 17,
+      "warmup": false,
+      "train_win_rate": 0.32,
+      "train_ep_reward": 1.1225,
+      "std": 0.1107,
+      "elapsed_s": 84.8
+    },
+    {
+      "update": 18,
+      "warmup": false,
+      "train_win_rate": 0.4,
+      "train_ep_reward": 1.2337,
+      "std": 0.1107,
+      "elapsed_s": 86.9,
+      "val": {
+        "win_rate": 0.5,
+        "avg_score": 31636.198749999992,
+        "avg_margin": -168.9162500000074,
+        "avg_budget_util": 0.9330729166666667,
+        "fire_sales": 0
+      }
+    },
+    {
+      "update": 19,
+      "warmup": false,
+      "train_win_rate": 0.4,
+      "train_ep_reward": 1.3098,
+      "std": 0.1107,
+      "elapsed_s": 98.3
+    },
+    {
+      "update": 20,
+      "warmup": false,
+      "train_win_rate": 0.4,
+      "train_ep_reward": 1.3234,
+      "std": 0.1107,
+      "elapsed_s": 100.5
+    },
+    {
+      "update": 21,
+      "warmup": false,
+      "train_win_rate": 0.4,
+      "train_ep_reward": 1.418,
+      "std": 0.1107,
+      "elapsed_s": 103.1
+    },
+    {
+      "update": 22,
+      "warmup": false,
+      "train_win_rate": 0.36,
+      "train_ep_reward": 1.2165,
+      "std": 0.1107,
+      "elapsed_s": 105.2
+    },
+    {
+      "update": 23,
+      "warmup": false,
+      "train_win_rate": 0.36,
+      "train_ep_reward": 1.1321,
+      "std": 0.1107,
+      "elapsed_s": 107.2
+    },
+    {
+      "update": 24,
+      "warmup": false,
+      "train_win_rate": 0.36,
+      "train_ep_reward": 1.1125,
+      "std": 0.1106,
+      "elapsed_s": 109.4,
+      "val": {
+        "win_rate": 0.525,
+        "avg_score": 31760.579999999994,
+        "avg_margin": 60.52249999999121,
+        "avg_budget_util": 0.9453645833333333,
+        "fire_sales": 0
+      }
+    },
+    {
+      "update": 25,
+      "warmup": false,
+      "train_win_rate": 0.28,
+      "train_ep_reward": 0.9251,
+      "std": 0.1106,
+      "elapsed_s": 120.9
+    },
+    {
+      "update": 26,
+      "warmup": false,
+      "train_win_rate": 0.28,
+      "train_ep_reward": 0.8717,
+      "std": 0.1107,
+      "elapsed_s": 123.1
+    },
+    {
+      "update": 27,
+      "warmup": false,
+      "train_win_rate": 0.2,
+      "train_ep_reward": 0.5419,
+      "std": 0.1107,
+      "elapsed_s": 125.3
+    },
+    {
+      "update": 28,
+      "warmup": false,
+      "train_win_rate": 0.2,
+      "train_ep_reward": 0.4067,
+      "std": 0.1107,
+      "elapsed_s": 127.9
+    },
+    {
+      "update": 29,
+      "warmup": false,
+      "train_win_rate": 0.28,
+      "train_ep_reward": 0.6646,
+      "std": 0.1107,
+      "elapsed_s": 129.7
+    },
+    {
+      "update": 30,
+      "warmup": false,
+      "train_win_rate": 0.24,
+      "train_ep_reward": 0.517,
+      "std": 0.1106,
+      "elapsed_s": 131.8,
+      "val": {
+        "win_rate": 0.375,
+        "avg_score": 31518.78374999999,
+        "avg_margin": -476.95500000000845,
+        "avg_budget_util": 0.93703125,
+        "fire_sales": 0
+      }
+    },
+    {
+      "update": 31,
+      "warmup": false,
+      "train_win_rate": 0.28,
+      "train_ep_reward": 0.8684,
+      "std": 0.1106,
+      "elapsed_s": 143.7
+    },
+    {
+      "update": 32,
+      "warmup": false,
+      "train_win_rate": 0.2,
+      "train_ep_reward": 0.6299,
+      "std": 0.1106,
+      "elapsed_s": 146.1
+    },
+    {
+      "update": 33,
+      "warmup": false,
+      "train_win_rate": 0.24,
+      "train_ep_reward": 0.8395,
+      "std": 0.1106,
+      "elapsed_s": 148.4
+    },
+    {
+      "update": 34,
+      "warmup": false,
+      "train_win_rate": 0.28,
+      "train_ep_reward": 0.913,
+      "std": 0.1106,
+      "elapsed_s": 150.9
+    },
+    {
+      "update": 35,
+      "warmup": false,
+      "train_win_rate": 0.24,
+      "train_ep_reward": 0.7743,
+      "std": 0.1106,
+      "elapsed_s": 153.8
+    },
+    {
+      "update": 36,
+      "warmup": false,
+      "train_win_rate": 0.32,
+      "train_ep_reward": 1.0524,
+      "std": 0.1106,
+      "elapsed_s": 155.8,
+      "val": {
+        "win_rate": 0.375,
+        "avg_score": 31492.642499999994,
+        "avg_margin": -466.51750000000345,
+        "avg_budget_util": 0.91203125,
+        "fire_sales": 0
+      }
+    },
+    {
+      "update": 37,
+      "warmup": false,
+      "train_win_rate": 0.4,
+      "train_ep_reward": 1.3247,
+      "std": 0.1106,
+      "elapsed_s": 167.3
+    },
+    {
+      "update": 38,
+      "warmup": false,
+      "train_win_rate": 0.44,
+      "train_ep_reward": 1.4684,
+      "std": 0.1106,
+      "elapsed_s": 169.8
+    },
+    {
+      "update": 39,
+      "warmup": false,
+      "train_win_rate": 0.36,
+      "train_ep_reward": 1.3107,
+      "std": 0.1106,
+      "elapsed_s": 172.6
+    },
+    {
+      "update": 40,
+      "warmup": false,
+      "train_win_rate": 0.32,
+      "train_ep_reward": 1.1866,
+      "std": 0.1106,
+      "elapsed_s": 175.2,
+      "val": {
+        "win_rate": 0.475,
+        "avg_score": 31856.419999999995,
+        "avg_margin": 66.08874999999917,
+        "avg_budget_util": 0.92578125,
+        "fire_sales": 0
+      }
+    }
+  ]
+}

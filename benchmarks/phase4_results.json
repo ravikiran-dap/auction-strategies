@@ -1,0 +1,1325 @@
+{
+  "pool_size": 158,
+  "scenarios": {
+    "fixed_6": {
+      "field_size": 6,
+      "n": 200,
+      "marquee_pressure": 1.0,
+      "strategies": {
+        "RLAttentionBidder": {
+          "win_share": 0.215,
+          "conditional_win_rate": 0.8776,
+          "avg_score": 35110.92,
+          "std_score": 1294.92,
+          "wins": 43,
+          "participations": 49,
+          "budget_utilization": 0.9717,
+          "avg_teams": 9.27,
+          "avg_max_same_team": 3.16
+        },
+        "ShadowPriceBidder": {
+          "win_share": 0.165,
+          "conditional_win_rate": 0.6226,
+          "avg_score": 34036.62,
+          "std_score": 1238.37,
+          "wins": 33,
+          "participations": 53,
+          "budget_utilization": 0.9786,
+          "avg_teams": 9.23,
+          "avg_max_same_team": 3.15
+        },
+        "RLBidder": {
+          "win_share": 0.15,
+          "conditional_win_rate": 0.5769,
+          "avg_score": 33845.61,
+          "std_score": 1390.48,
+          "wins": 30,
+          "participations": 52,
+          "budget_utilization": 0.9646,
+          "avg_teams": 9.75,
+          "avg_max_same_team": 2.88
+        },
+        "AdaptiveRecoveryManager": {
+          "win_share": 0.12,
+          "conditional_win_rate": 0.48,
+          "avg_score": 33447.81,
+          "std_score": 1184.21,
+          "wins": 24,
+          "participations": 50,
+          "budget_utilization": 0.9675,
+          "avg_teams": 8.86,
+          "avg_max_same_team": 2.98
+        },
+        "VampireMaximizer": {
+          "win_share": 0.075,
+          "conditional_win_rate": 0.2632,
+          "avg_score": 32114.04,
+          "std_score": 1168.64,
+          "wins": 15,
+          "participations": 57,
+          "budget_utilization": 0.9496,
+          "avg_teams": 9.79,
+          "avg_max_same_team": 2.96
+        },
+        "FieldAwareAdaptor": {
+          "win_share": 0.055,
+          "conditional_win_rate": 0.2245,
+          "avg_score": 32724.14,
+          "std_score": 1200.43,
+          "wins": 11,
+          "participations": 49,
+          "budget_utilization": 0.9833,
+          "avg_teams": 9.8,
+          "avg_max_same_team": 2.8
+        },
+        "PositionalArbitrageur": {
+          "win_share": 0.045,
+          "conditional_win_rate": 0.1957,
+          "avg_score": 32530.99,
+          "std_score": 1213.84,
+          "wins": 9,
+          "participations": 46,
+          "budget_utilization": 0.9204,
+          "avg_teams": 9.93,
+          "avg_max_same_team": 2.91
+        },
+        "DynamicMaximizer": {
+          "win_share": 0.04,
+          "conditional_win_rate": 0.1702,
+          "avg_score": 32291.47,
+          "std_score": 1082.49,
+          "wins": 8,
+          "participations": 47,
+          "budget_utilization": 0.919,
+          "avg_teams": 9.94,
+          "avg_max_same_team": 2.98
+        },
+        "VampireGambler": {
+          "win_share": 0.035,
+          "conditional_win_rate": 0.1707,
+          "avg_score": 31729.2,
+          "std_score": 1257.43,
+          "wins": 7,
+          "participations": 41,
+          "budget_utilization": 0.9159,
+          "avg_teams": 9.71,
+          "avg_max_same_team": 2.95
+        },
+        "VampireSweeper": {
+          "win_share": 0.02,
+          "conditional_win_rate": 0.093,
+          "avg_score": 30866.76,
+          "std_score": 1455.98,
+          "wins": 4,
+          "participations": 43,
+          "budget_utilization": 0.9051,
+          "avg_teams": 9.74,
+          "avg_max_same_team": 2.81
+        },
+        "TeamDiversifier": {
+          "win_share": 0.02,
+          "conditional_win_rate": 0.0909,
+          "avg_score": 31549.36,
+          "std_score": 1323.36,
+          "wins": 4,
+          "participations": 44,
+          "budget_utilization": 0.9606,
+          "avg_teams": 10.0,
+          "avg_max_same_team": 2.64
+        },
+        "NominationFieldAdaptor": {
+          "win_share": 0.015,
+          "conditional_win_rate": 0.0612,
+          "avg_score": 31320.41,
+          "std_score": 1121.98,
+          "wins": 3,
+          "participations": 49,
+          "budget_utilization": 0.9495,
+          "avg_teams": 9.86,
+          "avg_max_same_team": 3.0
+        },
+        "ContextualEnsemble": {
+          "win_share": 0.015,
+          "conditional_win_rate": 0.06,
+          "avg_score": 31427.7,
+          "std_score": 1483.08,
+          "wins": 3,
+          "participations": 50,
+          "budget_utilization": 0.9447,
+          "avg_teams": 9.9,
+          "avg_max_same_team": 2.7
+        },
+        "ValueInvestor": {
+          "win_share": 0.01,
+          "conditional_win_rate": 0.0385,
+          "avg_score": 30417.38,
+          "std_score": 1441.42,
+          "wins": 2,
+          "participations": 52,
+          "budget_utilization": 0.9451,
+          "avg_teams": 9.98,
+          "avg_max_same_team": 2.38
+        },
+        "SquadCompletionBidder": {
+          "win_share": 0.01,
+          "conditional_win_rate": 0.0333,
+          "avg_score": 28572.55,
+          "std_score": 1850.86,
+          "wins": 2,
+          "participations": 60,
+          "budget_utilization": 0.9905,
+          "avg_teams": 8.8,
+          "avg_max_same_team": 2.35
+        },
+        "StarChaser": {
+          "win_share": 0.005,
+          "conditional_win_rate": 0.0213,
+          "avg_score": 31102.06,
+          "std_score": 1205.48,
+          "wins": 1,
+          "participations": 47,
+          "budget_utilization": 0.9805,
+          "avg_teams": 9.51,
+          "avg_max_same_team": 2.91
+        },
+        "FieldSniper": {
+          "win_share": 0.005,
+          "conditional_win_rate": 0.0185,
+          "avg_score": 31366.85,
+          "std_score": 1277.99,
+          "wins": 1,
+          "participations": 54,
+          "budget_utilization": 0.9228,
+          "avg_teams": 9.91,
+          "avg_max_same_team": 2.83
+        },
+        "ApexPredator": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 29967.65,
+          "std_score": 1288.3,
+          "wins": 0,
+          "participations": 50,
+          "budget_utilization": 0.9139,
+          "avg_teams": 9.38,
+          "avg_max_same_team": 2.94
+        },
+        "BarbellStrategist": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 30506.8,
+          "std_score": 1199.63,
+          "wins": 0,
+          "participations": 47,
+          "budget_utilization": 0.9324,
+          "avg_teams": 9.38,
+          "avg_max_same_team": 3.04
+        },
+        "TierSniper": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 28623.53,
+          "std_score": 1100.77,
+          "wins": 0,
+          "participations": 48,
+          "budget_utilization": 0.9901,
+          "avg_teams": 9.77,
+          "avg_max_same_team": 2.73
+        },
+        "NominationGambler": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 30163.97,
+          "std_score": 1034.92,
+          "wins": 0,
+          "participations": 55,
+          "budget_utilization": 0.9547,
+          "avg_teams": 8.98,
+          "avg_max_same_team": 2.98
+        },
+        "BudgetSweeper": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 28891.69,
+          "std_score": 1225.75,
+          "wins": 0,
+          "participations": 48,
+          "budget_utilization": 0.8332,
+          "avg_teams": 9.08,
+          "avg_max_same_team": 3.27
+        },
+        "ContrarianSnapper": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 29488.72,
+          "std_score": 1063.43,
+          "wins": 0,
+          "participations": 55,
+          "budget_utilization": 0.9892,
+          "avg_teams": 8.62,
+          "avg_max_same_team": 3.31
+        },
+        "ContrarianArbitrageur": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 29630.96,
+          "std_score": 1295.92,
+          "wins": 0,
+          "participations": 54,
+          "budget_utilization": 0.9497,
+          "avg_teams": 9.52,
+          "avg_max_same_team": 2.94
+        }
+      }
+    },
+    "fixed_8": {
+      "field_size": 8,
+      "n": 200,
+      "marquee_pressure": 1.0,
+      "strategies": {
+        "RLAttentionBidder": {
+          "win_share": 0.295,
+          "conditional_win_rate": 0.8429,
+          "avg_score": 33175.29,
+          "std_score": 1301.06,
+          "wins": 59,
+          "participations": 70,
+          "budget_utilization": 0.973,
+          "avg_teams": 9.29,
+          "avg_max_same_team": 3.01
+        },
+        "AdaptiveRecoveryManager": {
+          "win_share": 0.15,
+          "conditional_win_rate": 0.3947,
+          "avg_score": 31722.71,
+          "std_score": 1160.47,
+          "wins": 30,
+          "participations": 76,
+          "budget_utilization": 0.9447,
+          "avg_teams": 8.8,
+          "avg_max_same_team": 2.88
+        },
+        "RLBidder": {
+          "win_share": 0.14,
+          "conditional_win_rate": 0.4828,
+          "avg_score": 31655.27,
+          "std_score": 1442.32,
+          "wins": 28,
+          "participations": 58,
+          "budget_utilization": 0.9545,
+          "avg_teams": 9.67,
+          "avg_max_same_team": 2.52
+        },
+        "ShadowPriceBidder": {
+          "win_share": 0.125,
+          "conditional_win_rate": 0.4237,
+          "avg_score": 31649.65,
+          "std_score": 1302.93,
+          "wins": 25,
+          "participations": 59,
+          "budget_utilization": 0.9806,
+          "avg_teams": 9.41,
+          "avg_max_same_team": 2.98
+        },
+        "FieldAwareAdaptor": {
+          "win_share": 0.06,
+          "conditional_win_rate": 0.1935,
+          "avg_score": 30701.57,
+          "std_score": 1256.47,
+          "wins": 12,
+          "participations": 62,
+          "budget_utilization": 0.9683,
+          "avg_teams": 9.77,
+          "avg_max_same_team": 2.84
+        },
+        "DynamicMaximizer": {
+          "win_share": 0.05,
+          "conditional_win_rate": 0.1471,
+          "avg_score": 30664.24,
+          "std_score": 1187.25,
+          "wins": 10,
+          "participations": 68,
+          "budget_utilization": 0.9224,
+          "avg_teams": 9.99,
+          "avg_max_same_team": 2.91
+        },
+        "PositionalArbitrageur": {
+          "win_share": 0.04,
+          "conditional_win_rate": 0.1231,
+          "avg_score": 30704.15,
+          "std_score": 1116.34,
+          "wins": 8,
+          "participations": 65,
+          "budget_utilization": 0.9215,
+          "avg_teams": 9.94,
+          "avg_max_same_team": 2.92
+        },
+        "FieldSniper": {
+          "win_share": 0.035,
+          "conditional_win_rate": 0.1061,
+          "avg_score": 29471.28,
+          "std_score": 1585.71,
+          "wins": 7,
+          "participations": 66,
+          "budget_utilization": 0.9086,
+          "avg_teams": 9.95,
+          "avg_max_same_team": 2.82
+        },
+        "StarChaser": {
+          "win_share": 0.025,
+          "conditional_win_rate": 0.0704,
+          "avg_score": 29927.08,
+          "std_score": 999.81,
+          "wins": 5,
+          "participations": 71,
+          "budget_utilization": 0.9645,
+          "avg_teams": 9.61,
+          "avg_max_same_team": 2.93
+        },
+        "VampireMaximizer": {
+          "win_share": 0.02,
+          "conditional_win_rate": 0.0635,
+          "avg_score": 29725.66,
+          "std_score": 1025.69,
+          "wins": 4,
+          "participations": 63,
+          "budget_utilization": 0.945,
+          "avg_teams": 9.59,
+          "avg_max_same_team": 3.11
+        },
+        "VampireGambler": {
+          "win_share": 0.015,
+          "conditional_win_rate": 0.04,
+          "avg_score": 29627.84,
+          "std_score": 1134.89,
+          "wins": 3,
+          "participations": 75,
+          "budget_utilization": 0.9188,
+          "avg_teams": 9.76,
+          "avg_max_same_team": 2.97
+        },
+        "TeamDiversifier": {
+          "win_share": 0.015,
+          "conditional_win_rate": 0.0423,
+          "avg_score": 29945.9,
+          "std_score": 946.66,
+          "wins": 3,
+          "participations": 71,
+          "budget_utilization": 0.9646,
+          "avg_teams": 9.99,
+          "avg_max_same_team": 2.68
+        },
+        "VampireSweeper": {
+          "win_share": 0.01,
+          "conditional_win_rate": 0.0278,
+          "avg_score": 29366.87,
+          "std_score": 1161.31,
+          "wins": 2,
+          "participations": 72,
+          "budget_utilization": 0.9225,
+          "avg_teams": 9.83,
+          "avg_max_same_team": 2.83
+        },
+        "NominationFieldAdaptor": {
+          "win_share": 0.01,
+          "conditional_win_rate": 0.0317,
+          "avg_score": 29055.47,
+          "std_score": 1075.48,
+          "wins": 2,
+          "participations": 63,
+          "budget_utilization": 0.9315,
+          "avg_teams": 9.97,
+          "avg_max_same_team": 2.94
+        },
+        "ContextualEnsemble": {
+          "win_share": 0.01,
+          "conditional_win_rate": 0.0299,
+          "avg_score": 29562.33,
+          "std_score": 1004.19,
+          "wins": 2,
+          "participations": 67,
+          "budget_utilization": 0.9357,
+          "avg_teams": 9.97,
+          "avg_max_same_team": 3.01
+        },
+        "ValueInvestor": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 26689.33,
+          "std_score": 1041.2,
+          "wins": 0,
+          "participations": 69,
+          "budget_utilization": 0.996,
+          "avg_teams": 9.84,
+          "avg_max_same_team": 2.14
+        },
+        "ApexPredator": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 25894.85,
+          "std_score": 865.25,
+          "wins": 0,
+          "participations": 76,
+          "budget_utilization": 0.9985,
+          "avg_teams": 9.12,
+          "avg_max_same_team": 2.46
+        },
+        "BarbellStrategist": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 27350.8,
+          "std_score": 1122.11,
+          "wins": 0,
+          "participations": 64,
+          "budget_utilization": 0.8931,
+          "avg_teams": 8.89,
+          "avg_max_same_team": 3.52
+        },
+        "TierSniper": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 26749.4,
+          "std_score": 1165.87,
+          "wins": 0,
+          "participations": 58,
+          "budget_utilization": 0.9853,
+          "avg_teams": 9.97,
+          "avg_max_same_team": 2.64
+        },
+        "NominationGambler": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 28390.13,
+          "std_score": 878.12,
+          "wins": 0,
+          "participations": 73,
+          "budget_utilization": 0.942,
+          "avg_teams": 9.14,
+          "avg_max_same_team": 3.26
+        },
+        "BudgetSweeper": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 26303.89,
+          "std_score": 1296.98,
+          "wins": 0,
+          "participations": 52,
+          "budget_utilization": 0.8006,
+          "avg_teams": 8.6,
+          "avg_max_same_team": 3.1
+        },
+        "ContrarianSnapper": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 28837.17,
+          "std_score": 1177.12,
+          "wins": 0,
+          "participations": 73,
+          "budget_utilization": 0.9801,
+          "avg_teams": 9.11,
+          "avg_max_same_team": 3.12
+        },
+        "ContrarianArbitrageur": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 27853.6,
+          "std_score": 1260.58,
+          "wins": 0,
+          "participations": 62,
+          "budget_utilization": 0.9513,
+          "avg_teams": 9.44,
+          "avg_max_same_team": 2.95
+        },
+        "SquadCompletionBidder": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 26329.5,
+          "std_score": 1262.87,
+          "wins": 0,
+          "participations": 67,
+          "budget_utilization": 0.9919,
+          "avg_teams": 9.12,
+          "avg_max_same_team": 2.46
+        }
+      }
+    },
+    "var_6_10_p1.0": {
+      "field_size": [
+        6,
+        10
+      ],
+      "n": 300,
+      "marquee_pressure": 1.0,
+      "strategies": {
+        "RLAttentionBidder": {
+          "win_share": 0.2467,
+          "conditional_win_rate": 0.8132,
+          "avg_score": 32609.84,
+          "std_score": 1856.63,
+          "wins": 74,
+          "participations": 91,
+          "budget_utilization": 0.9848,
+          "avg_teams": 9.16,
+          "avg_max_same_team": 2.98
+        },
+        "AdaptiveRecoveryManager": {
+          "win_share": 0.1867,
+          "conditional_win_rate": 0.5091,
+          "avg_score": 31599.11,
+          "std_score": 1863.26,
+          "wins": 56,
+          "participations": 110,
+          "budget_utilization": 0.9644,
+          "avg_teams": 8.88,
+          "avg_max_same_team": 2.86
+        },
+        "RLBidder": {
+          "win_share": 0.1667,
+          "conditional_win_rate": 0.5319,
+          "avg_score": 31844.34,
+          "std_score": 1936.16,
+          "wins": 50,
+          "participations": 94,
+          "budget_utilization": 0.9633,
+          "avg_teams": 9.62,
+          "avg_max_same_team": 2.56
+        },
+        "ShadowPriceBidder": {
+          "win_share": 0.1233,
+          "conditional_win_rate": 0.3895,
+          "avg_score": 31204.02,
+          "std_score": 2405.81,
+          "wins": 37,
+          "participations": 95,
+          "budget_utilization": 0.9844,
+          "avg_teams": 9.35,
+          "avg_max_same_team": 2.95
+        },
+        "PositionalArbitrageur": {
+          "win_share": 0.06,
+          "conditional_win_rate": 0.1731,
+          "avg_score": 30634.13,
+          "std_score": 1711.2,
+          "wins": 18,
+          "participations": 104,
+          "budget_utilization": 0.9299,
+          "avg_teams": 9.94,
+          "avg_max_same_team": 2.87
+        },
+        "FieldAwareAdaptor": {
+          "win_share": 0.06,
+          "conditional_win_rate": 0.1731,
+          "avg_score": 30307.02,
+          "std_score": 1728.72,
+          "wins": 18,
+          "participations": 104,
+          "budget_utilization": 0.9783,
+          "avg_teams": 9.79,
+          "avg_max_same_team": 2.74
+        },
+        "DynamicMaximizer": {
+          "win_share": 0.0367,
+          "conditional_win_rate": 0.1111,
+          "avg_score": 30063.71,
+          "std_score": 1309.33,
+          "wins": 11,
+          "participations": 99,
+          "budget_utilization": 0.9182,
+          "avg_teams": 9.9,
+          "avg_max_same_team": 2.87
+        },
+        "ContextualEnsemble": {
+          "win_share": 0.0267,
+          "conditional_win_rate": 0.0678,
+          "avg_score": 29390.26,
+          "std_score": 1706.3,
+          "wins": 8,
+          "participations": 118,
+          "budget_utilization": 0.9381,
+          "avg_teams": 9.97,
+          "avg_max_same_team": 2.89
+        },
+        "VampireMaximizer": {
+          "win_share": 0.0167,
+          "conditional_win_rate": 0.0515,
+          "avg_score": 29380.78,
+          "std_score": 1689.53,
+          "wins": 5,
+          "participations": 97,
+          "budget_utilization": 0.9541,
+          "avg_teams": 9.72,
+          "avg_max_same_team": 3.01
+        },
+        "VampireSweeper": {
+          "win_share": 0.0167,
+          "conditional_win_rate": 0.05,
+          "avg_score": 29135.68,
+          "std_score": 1713.73,
+          "wins": 5,
+          "participations": 100,
+          "budget_utilization": 0.9195,
+          "avg_teams": 9.86,
+          "avg_max_same_team": 2.88
+        },
+        "VampireGambler": {
+          "win_share": 0.0167,
+          "conditional_win_rate": 0.0472,
+          "avg_score": 29374.65,
+          "std_score": 1741.89,
+          "wins": 5,
+          "participations": 106,
+          "budget_utilization": 0.9216,
+          "avg_teams": 9.68,
+          "avg_max_same_team": 3.05
+        },
+        "TeamDiversifier": {
+          "win_share": 0.01,
+          "conditional_win_rate": 0.0323,
+          "avg_score": 29657.26,
+          "std_score": 1607.07,
+          "wins": 3,
+          "participations": 93,
+          "budget_utilization": 0.9717,
+          "avg_teams": 9.99,
+          "avg_max_same_team": 2.76
+        },
+        "StarChaser": {
+          "win_share": 0.0067,
+          "conditional_win_rate": 0.0189,
+          "avg_score": 29530.51,
+          "std_score": 1470.72,
+          "wins": 2,
+          "participations": 106,
+          "budget_utilization": 0.9621,
+          "avg_teams": 9.54,
+          "avg_max_same_team": 2.97
+        },
+        "ContrarianSnapper": {
+          "win_share": 0.0067,
+          "conditional_win_rate": 0.0185,
+          "avg_score": 28711.82,
+          "std_score": 1483.62,
+          "wins": 2,
+          "participations": 108,
+          "budget_utilization": 0.9795,
+          "avg_teams": 8.95,
+          "avg_max_same_team": 3.22
+        },
+        "NominationFieldAdaptor": {
+          "win_share": 0.0067,
+          "conditional_win_rate": 0.0187,
+          "avg_score": 29083.47,
+          "std_score": 1655.53,
+          "wins": 2,
+          "participations": 107,
+          "budget_utilization": 0.9362,
+          "avg_teams": 9.88,
+          "avg_max_same_team": 2.98
+        },
+        "ValueInvestor": {
+          "win_share": 0.0033,
+          "conditional_win_rate": 0.0093,
+          "avg_score": 26697.29,
+          "std_score": 2725.88,
+          "wins": 1,
+          "participations": 108,
+          "budget_utilization": 0.9931,
+          "avg_teams": 9.45,
+          "avg_max_same_team": 2.31
+        },
+        "ApexPredator": {
+          "win_share": 0.0033,
+          "conditional_win_rate": 0.0092,
+          "avg_score": 25977.15,
+          "std_score": 2558.47,
+          "wins": 1,
+          "participations": 109,
+          "budget_utilization": 0.9806,
+          "avg_teams": 8.83,
+          "avg_max_same_team": 2.76
+        },
+        "NominationGambler": {
+          "win_share": 0.0033,
+          "conditional_win_rate": 0.0105,
+          "avg_score": 28239.82,
+          "std_score": 1619.61,
+          "wins": 1,
+          "participations": 95,
+          "budget_utilization": 0.9424,
+          "avg_teams": 9.22,
+          "avg_max_same_team": 3.17
+        },
+        "SquadCompletionBidder": {
+          "win_share": 0.0033,
+          "conditional_win_rate": 0.0091,
+          "avg_score": 25896.43,
+          "std_score": 2441.96,
+          "wins": 1,
+          "participations": 110,
+          "budget_utilization": 0.9904,
+          "avg_teams": 8.73,
+          "avg_max_same_team": 2.57
+        },
+        "BarbellStrategist": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 26797.71,
+          "std_score": 2215.84,
+          "wins": 0,
+          "participations": 101,
+          "budget_utilization": 0.8737,
+          "avg_teams": 8.85,
+          "avg_max_same_team": 3.57
+        },
+        "TierSniper": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 26947.19,
+          "std_score": 1702.71,
+          "wins": 0,
+          "participations": 89,
+          "budget_utilization": 0.9879,
+          "avg_teams": 9.97,
+          "avg_max_same_team": 2.64
+        },
+        "BudgetSweeper": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 25696.13,
+          "std_score": 1811.47,
+          "wins": 0,
+          "participations": 102,
+          "budget_utilization": 0.8259,
+          "avg_teams": 8.64,
+          "avg_max_same_team": 3.11
+        },
+        "FieldSniper": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 28417.74,
+          "std_score": 1609.99,
+          "wins": 0,
+          "participations": 87,
+          "budget_utilization": 0.8942,
+          "avg_teams": 9.87,
+          "avg_max_same_team": 3.01
+        },
+        "ContrarianArbitrageur": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 27853.44,
+          "std_score": 1398.95,
+          "wins": 0,
+          "participations": 88,
+          "budget_utilization": 0.9564,
+          "avg_teams": 9.5,
+          "avg_max_same_team": 2.9
+        }
+      }
+    },
+    "var_6_10_p1.4": {
+      "field_size": [
+        6,
+        10
+      ],
+      "n": 300,
+      "marquee_pressure": 1.4,
+      "strategies": {
+        "RLAttentionBidder": {
+          "win_share": 0.25,
+          "conditional_win_rate": 0.7732,
+          "avg_score": 32749.74,
+          "std_score": 1617.66,
+          "wins": 75,
+          "participations": 97,
+          "budget_utilization": 0.9902,
+          "avg_teams": 9.18,
+          "avg_max_same_team": 2.92
+        },
+        "AdaptiveRecoveryManager": {
+          "win_share": 0.2167,
+          "conditional_win_rate": 0.5417,
+          "avg_score": 32503.85,
+          "std_score": 1700.47,
+          "wins": 65,
+          "participations": 120,
+          "budget_utilization": 0.9647,
+          "avg_teams": 8.72,
+          "avg_max_same_team": 2.98
+        },
+        "ShadowPriceBidder": {
+          "win_share": 0.19,
+          "conditional_win_rate": 0.4957,
+          "avg_score": 32010.84,
+          "std_score": 1990.1,
+          "wins": 57,
+          "participations": 115,
+          "budget_utilization": 0.9862,
+          "avg_teams": 9.37,
+          "avg_max_same_team": 2.89
+        },
+        "RLBidder": {
+          "win_share": 0.1533,
+          "conditional_win_rate": 0.5227,
+          "avg_score": 32465.54,
+          "std_score": 1955.19,
+          "wins": 46,
+          "participations": 88,
+          "budget_utilization": 0.9698,
+          "avg_teams": 9.73,
+          "avg_max_same_team": 2.62
+        },
+        "DynamicMaximizer": {
+          "win_share": 0.0633,
+          "conditional_win_rate": 0.1979,
+          "avg_score": 31015.57,
+          "std_score": 1357.12,
+          "wins": 19,
+          "participations": 96,
+          "budget_utilization": 0.9449,
+          "avg_teams": 9.96,
+          "avg_max_same_team": 2.9
+        },
+        "VampireMaximizer": {
+          "win_share": 0.0233,
+          "conditional_win_rate": 0.0673,
+          "avg_score": 29154.31,
+          "std_score": 1566.76,
+          "wins": 7,
+          "participations": 104,
+          "budget_utilization": 0.9585,
+          "avg_teams": 9.59,
+          "avg_max_same_team": 2.92
+        },
+        "PositionalArbitrageur": {
+          "win_share": 0.0233,
+          "conditional_win_rate": 0.0707,
+          "avg_score": 30293.21,
+          "std_score": 1447.55,
+          "wins": 7,
+          "participations": 99,
+          "budget_utilization": 0.9514,
+          "avg_teams": 9.93,
+          "avg_max_same_team": 2.92
+        },
+        "VampireGambler": {
+          "win_share": 0.0233,
+          "conditional_win_rate": 0.0778,
+          "avg_score": 29342.68,
+          "std_score": 1864.01,
+          "wins": 7,
+          "participations": 90,
+          "budget_utilization": 0.9296,
+          "avg_teams": 9.69,
+          "avg_max_same_team": 3.04
+        },
+        "VampireSweeper": {
+          "win_share": 0.0133,
+          "conditional_win_rate": 0.0412,
+          "avg_score": 28826.24,
+          "std_score": 1665.72,
+          "wins": 4,
+          "participations": 97,
+          "budget_utilization": 0.9386,
+          "avg_teams": 9.81,
+          "avg_max_same_team": 2.95
+        },
+        "FieldSniper": {
+          "win_share": 0.01,
+          "conditional_win_rate": 0.0323,
+          "avg_score": 29168.18,
+          "std_score": 1552.99,
+          "wins": 3,
+          "participations": 93,
+          "budget_utilization": 0.9324,
+          "avg_teams": 9.96,
+          "avg_max_same_team": 2.91
+        },
+        "StarChaser": {
+          "win_share": 0.0067,
+          "conditional_win_rate": 0.0194,
+          "avg_score": 28071.98,
+          "std_score": 1473.23,
+          "wins": 2,
+          "participations": 103,
+          "budget_utilization": 0.9567,
+          "avg_teams": 9.52,
+          "avg_max_same_team": 3.0
+        },
+        "ValueInvestor": {
+          "win_share": 0.0067,
+          "conditional_win_rate": 0.0194,
+          "avg_score": 23541.03,
+          "std_score": 2643.59,
+          "wins": 2,
+          "participations": 103,
+          "budget_utilization": 0.9875,
+          "avg_teams": 9.36,
+          "avg_max_same_team": 2.38
+        },
+        "NominationFieldAdaptor": {
+          "win_share": 0.0067,
+          "conditional_win_rate": 0.0182,
+          "avg_score": 28606.84,
+          "std_score": 1334.41,
+          "wins": 2,
+          "participations": 110,
+          "budget_utilization": 0.956,
+          "avg_teams": 9.95,
+          "avg_max_same_team": 2.96
+        },
+        "BarbellStrategist": {
+          "win_share": 0.0033,
+          "conditional_win_rate": 0.0108,
+          "avg_score": 27347.53,
+          "std_score": 2197.08,
+          "wins": 1,
+          "participations": 93,
+          "budget_utilization": 0.913,
+          "avg_teams": 8.9,
+          "avg_max_same_team": 3.51
+        },
+        "FieldAwareAdaptor": {
+          "win_share": 0.0033,
+          "conditional_win_rate": 0.0111,
+          "avg_score": 28332.75,
+          "std_score": 1966.66,
+          "wins": 1,
+          "participations": 90,
+          "budget_utilization": 0.9842,
+          "avg_teams": 9.53,
+          "avg_max_same_team": 2.64
+        },
+        "ContrarianSnapper": {
+          "win_share": 0.0033,
+          "conditional_win_rate": 0.0099,
+          "avg_score": 27920.92,
+          "std_score": 1557.83,
+          "wins": 1,
+          "participations": 101,
+          "budget_utilization": 0.9875,
+          "avg_teams": 8.92,
+          "avg_max_same_team": 3.22
+        },
+        "ContextualEnsemble": {
+          "win_share": 0.0033,
+          "conditional_win_rate": 0.0106,
+          "avg_score": 28708.87,
+          "std_score": 1534.75,
+          "wins": 1,
+          "participations": 94,
+          "budget_utilization": 0.9512,
+          "avg_teams": 9.96,
+          "avg_max_same_team": 2.95
+        },
+        "ApexPredator": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 23138.56,
+          "std_score": 3158.68,
+          "wins": 0,
+          "participations": 110,
+          "budget_utilization": 0.9894,
+          "avg_teams": 8.48,
+          "avg_max_same_team": 2.76
+        },
+        "TierSniper": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 24711.29,
+          "std_score": 1735.71,
+          "wins": 0,
+          "participations": 95,
+          "budget_utilization": 0.9845,
+          "avg_teams": 9.95,
+          "avg_max_same_team": 2.41
+        },
+        "NominationGambler": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 27492.05,
+          "std_score": 1515.55,
+          "wins": 0,
+          "participations": 103,
+          "budget_utilization": 0.9591,
+          "avg_teams": 9.39,
+          "avg_max_same_team": 3.02
+        },
+        "BudgetSweeper": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 27453.61,
+          "std_score": 1885.82,
+          "wins": 0,
+          "participations": 89,
+          "budget_utilization": 0.8219,
+          "avg_teams": 8.96,
+          "avg_max_same_team": 3.13
+        },
+        "ContrarianArbitrageur": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 28261.21,
+          "std_score": 1607.1,
+          "wins": 0,
+          "participations": 119,
+          "budget_utilization": 0.9656,
+          "avg_teams": 9.74,
+          "avg_max_same_team": 2.82
+        },
+        "TeamDiversifier": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 27995.65,
+          "std_score": 1420.45,
+          "wins": 0,
+          "participations": 95,
+          "budget_utilization": 0.9776,
+          "avg_teams": 9.99,
+          "avg_max_same_team": 2.52
+        },
+        "SquadCompletionBidder": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 23209.42,
+          "std_score": 2278.98,
+          "wins": 0,
+          "participations": 90,
+          "budget_utilization": 0.9877,
+          "avg_teams": 8.58,
+          "avg_max_same_team": 2.46
+        }
+      }
+    },
+    "elite_attn_h2h_p1.0": {
+      "field_size": 6,
+      "n": 150,
+      "marquee_pressure": 1.0,
+      "strategies": {
+        "RLAttentionBidder": {
+          "win_share": 0.72,
+          "conditional_win_rate": 0.72,
+          "avg_score": 33942.77,
+          "std_score": 1053.5,
+          "wins": 108,
+          "participations": 150,
+          "budget_utilization": 0.9641,
+          "avg_teams": 9.47,
+          "avg_max_same_team": 3.01
+        },
+        "AdaptiveRecoveryManager": {
+          "win_share": 0.14,
+          "conditional_win_rate": 0.14,
+          "avg_score": 32748.17,
+          "std_score": 942.0,
+          "wins": 21,
+          "participations": 150,
+          "budget_utilization": 0.9647,
+          "avg_teams": 9.09,
+          "avg_max_same_team": 2.82
+        },
+        "ShadowPriceBidder": {
+          "win_share": 0.1067,
+          "conditional_win_rate": 0.1067,
+          "avg_score": 32243.92,
+          "std_score": 992.85,
+          "wins": 16,
+          "participations": 150,
+          "budget_utilization": 0.9705,
+          "avg_teams": 9.35,
+          "avg_max_same_team": 3.06
+        },
+        "FieldAwareAdaptor": {
+          "win_share": 0.0333,
+          "conditional_win_rate": 0.0333,
+          "avg_score": 31577.42,
+          "std_score": 1010.95,
+          "wins": 5,
+          "participations": 150,
+          "budget_utilization": 0.9738,
+          "avg_teams": 9.67,
+          "avg_max_same_team": 2.87
+        },
+        "DynamicMaximizer": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 30777.12,
+          "std_score": 857.75,
+          "wins": 0,
+          "participations": 150,
+          "budget_utilization": 0.8909,
+          "avg_teams": 9.98,
+          "avg_max_same_team": 2.82
+        },
+        "PositionalArbitrageur": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 30727.08,
+          "std_score": 920.87,
+          "wins": 0,
+          "participations": 150,
+          "budget_utilization": 0.8835,
+          "avg_teams": 9.98,
+          "avg_max_same_team": 2.79
+        }
+      }
+    },
+    "elite_attn_h2h_p1.4": {
+      "field_size": 6,
+      "n": 150,
+      "marquee_pressure": 1.4,
+      "strategies": {
+        "RLAttentionBidder": {
+          "win_share": 0.7667,
+          "conditional_win_rate": 0.7667,
+          "avg_score": 34164.62,
+          "std_score": 1102.55,
+          "wins": 115,
+          "participations": 150,
+          "budget_utilization": 0.9815,
+          "avg_teams": 9.27,
+          "avg_max_same_team": 3.06
+        },
+        "AdaptiveRecoveryManager": {
+          "win_share": 0.16,
+          "conditional_win_rate": 0.16,
+          "avg_score": 32629.45,
+          "std_score": 918.65,
+          "wins": 24,
+          "participations": 150,
+          "budget_utilization": 0.9638,
+          "avg_teams": 9.21,
+          "avg_max_same_team": 2.75
+        },
+        "ShadowPriceBidder": {
+          "win_share": 0.0667,
+          "conditional_win_rate": 0.0667,
+          "avg_score": 32188.41,
+          "std_score": 885.43,
+          "wins": 10,
+          "participations": 150,
+          "budget_utilization": 0.9773,
+          "avg_teams": 9.41,
+          "avg_max_same_team": 3.14
+        },
+        "DynamicMaximizer": {
+          "win_share": 0.0067,
+          "conditional_win_rate": 0.0067,
+          "avg_score": 30816.85,
+          "std_score": 881.97,
+          "wins": 1,
+          "participations": 150,
+          "budget_utilization": 0.9209,
+          "avg_teams": 10.0,
+          "avg_max_same_team": 2.85
+        },
+        "PositionalArbitrageur": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 30544.77,
+          "std_score": 964.73,
+          "wins": 0,
+          "participations": 150,
+          "budget_utilization": 0.9381,
+          "avg_teams": 9.91,
+          "avg_max_same_team": 2.82
+        },
+        "FieldAwareAdaptor": {
+          "win_share": 0.0,
+          "conditional_win_rate": 0.0,
+          "avg_score": 29689.66,
+          "std_score": 1099.97,
+          "wins": 0,
+          "participations": 150,
+          "budget_utilization": 0.9786,
+          "avg_teams": 9.71,
+          "avg_max_same_team": 2.77
+        }
+      }
+    },
+    "elite_7way_h2h_p1.0": {
+      "field_size": 7,
+      "n": 150,
+      "marquee_pressure": 1.0,
+      "strategies": {
+        "RLAttentionBidder": {
+          "win_share": 0.64,
+          "conditional_win_rate": 0.64,
+          "avg_score": 32579.78,
+          "std_score": 1224.19,
+          "wins": 96,
+          "participations": 150,
+          "budget_utilization": 0.9578,
+          "avg_teams": 9.47,
+          "avg_max_same_team": 2.99
+        },
+        "AdaptiveRecoveryManager": {
+          "win_share": 0.1533,
+          "conditional_win_rate": 0.1533,
+          "avg_score": 31417.86,
+          "std_score": 1018.08,
+          "wins": 23,
+          "participations": 150,
+          "budget_utilization": 0.9533,
+          "avg_teams": 9.06,
+          "avg_max_same_team": 2.91
+        },
+        "ShadowPriceBidder": {
+          "win_share": 0.0733,
+          "conditional_win_rate": 0.0733,
+          "avg_score": 30816.3,
+          "std_score": 1057.63,
+          "wins": 11,
+          "participations": 150,
+          "budget_utilization": 0.9648,
+          "avg_teams": 9.57,
+          "avg_max_same_team": 2.94
+        },
+        "RLBidder": {
+          "win_share": 0.0533,
+          "conditional_win_rate": 0.0533,
+          "avg_score": 30769.48,
+          "std_score": 920.37,
+          "wins": 8,
+          "participations": 150,
+          "budget_utilization": 0.9448,
+          "avg_teams": 9.91,
+          "avg_max_same_team": 2.67
+        },
+        "DynamicMaximizer": {
+          "win_share": 0.0533,
+          "conditional_win_rate": 0.0533,
+          "avg_score": 30191.69,
+          "std_score": 965.18,
+          "wins": 8,
+          "participations": 150,
+          "budget_utilization": 0.8897,
+          "avg_teams": 9.99,
+          "avg_max_same_team": 2.75
+        },
+        "PositionalArbitrageur": {
+          "win_share": 0.0133,
+          "conditional_win_rate": 0.0133,
+          "avg_score": 30225.76,
+          "std_score": 912.16,
+          "wins": 2,
+          "participations": 150,
+          "budget_utilization": 0.898,
+          "avg_teams": 9.99,
+          "avg_max_same_team": 2.83
+        },
+        "FieldAwareAdaptor": {
+          "win_share": 0.0133,
+          "conditional_win_rate": 0.0133,
+          "avg_score": 30257.7,
+          "std_score": 848.4,
+          "wins": 2,
+          "participations": 150,
+          "budget_utilization": 0.9562,
+          "avg_teams": 9.68,
+          "avg_max_same_team": 3.01
+        }
+      }
+    }
+  }
+}

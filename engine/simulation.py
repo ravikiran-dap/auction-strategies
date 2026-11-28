@@ -93,7 +93,7 @@ def _wrap_marquee_pressure(agent: "Manager", pressure: float) -> None:
 
     def _boosted_bid(self, player: dict, state: dict, rnd: int) -> float:
         raw = original_bid(self, player, state, rnd)
-        if rnd <= 30 and player.get("tier", 3) <= 2:
+        if rnd == 1 and state.get("lot_idx", 1) <= 30 and player.get("tier", 3) <= 2:
             return raw * pressure
         return raw
 
@@ -107,7 +107,7 @@ def run_monte_carlo(
     strategy_names: list[str] | None = None,
     n: int = 500,
     *,
-    field_size: int = 6,
+    field_size: int | tuple[int, int] = 6,
     evolved: bool = False,
     params_path: str | Path | None = None,
     verbose: bool = True,
@@ -117,6 +117,7 @@ def run_monte_carlo(
     Run exactly N independent auctions, each with field_size randomly
     sampled strategies (without replacement per auction).
 
+    field_size may be an int or a (min_size, max_size) tuple for variable-sized fields.
     marquee_pressure: float >= 1.0.  When > 1.0, all STATIC (non-PTA) strategies
     apply this multiplier to their T1/T2 bids for the first 30 lots. This simulates
     human overbidding on marquee players for calibrating marquee_recovery_mult.
@@ -124,7 +125,15 @@ def run_monte_carlo(
     from .pta_strategies import PTAManager as _PTAManager
 
     names = strategy_names or list(STRATEGY_REGISTRY.keys())
-    field_size = min(field_size, len(names))
+    if isinstance(field_size, tuple):
+        min_fs = max(2, min(field_size[0], len(names)))
+        max_fs = max(min_fs, min(field_size[1], len(names)))
+        fs_label = f"{min_fs}-{max_fs}"
+        is_variable_fs = True
+    else:
+        fixed_fs = min(field_size, len(names))
+        fs_label = str(fixed_fs)
+        is_variable_fs = False
 
     wins: dict[str, int] = {nm: 0 for nm in names}
     participations: dict[str, int] = {nm: 0 for nm in names}
@@ -136,14 +145,15 @@ def run_monte_carlo(
     if verbose:
         pressure_str = f"  marquee-pressure={marquee_pressure:.2f}" if marquee_pressure != 1.0 else ""
         print(
-            f"\nMonte Carlo: {n} independent auctions × {field_size} managers each"
+            f"\nMonte Carlo: {n} independent auctions × {fs_label} managers each"
             f" ({len(names)} strategies in pool){pressure_str} …",
             end="", flush=True,
         )
 
     for i in range(n):
-        # Draw exactly field_size distinct strategies at random per auction
-        batch = random.sample(names, field_size)
+        # Draw field_size distinct strategies at random per auction
+        fs_i = random.randint(min_fs, max_fs) if is_variable_fs else fixed_fs
+        batch = random.sample(names, fs_i)
         agents = [
             instantiate(nm, evolved=evolved, params_path=params_path)
             for nm in batch
@@ -206,12 +216,13 @@ def run_monte_carlo(
 def print_mc_results(results: dict[str, MCResult]) -> None:
     sample = next(iter(results.values()))
     n = sample.total_auctions
-    field_size = round(sum(r.participations for r in results.values()) / n)
+    avg_field = sum(r.participations for r in results.values()) / max(1, n)
+    field_label = f"{avg_field:.1f}" if abs(avg_field - round(avg_field)) > 1e-6 else str(round(avg_field))
     sep = "=" * 100
     print(sep)
-    print(f"  MONTE CARLO  {n} auctions x {field_size} managers  | {len(results)} strategies")
+    print(f"  MONTE CARLO  {n} auctions x {field_label} managers  | {len(results)} strategies")
     print(f"  WinShare   = wins / {n} total auctions -> sums to 100%")
-    print(f"  WinRate/gm = wins / games-played  (equal baseline = {100/field_size:.1f}%)")
+    print(f"  WinRate/gm = wins / games-played  (equal baseline = {100/max(1.0, avg_field):.1f}%)")
     print(sep)
     print(f"  {'Strategy':<28} {'WinShare':>8}  {'WinRate/gm':>10}  {'Games':>6}  {'AvgPts':>8}  {'BudgetUse':>9}  {'AvgTeams':>8}  {'MaxSame':>7}  Chart")
     for r in sorted(results.values(), key=lambda r: r.win_share, reverse=True):
@@ -395,8 +406,24 @@ def print_strategy_insights(
     print()
 
 def _theoretical_max(pool: list[dict]) -> float:
-    """Sum of top-11 projected_points — same as season_score() ceiling."""
-    return sum(sorted((p["projected_points"] for p in pool), reverse=True)[:11])
+    """Schedule-aware upper bound for a top-16 roster using Manager.season_score()."""
+    from .strategies import SCHEDULE
+    top_16 = sorted(pool, key=lambda p: p["projected_points"], reverse=True)[:16]
+    if not SCHEDULE:
+        return sum(p["projected_points"] for p in top_16)
+    total = 0.0
+    for match in SCHEDULE:
+        eligible = sorted(
+            [p for p in top_16 if p.get("ipl_team") in (match["team1"], match["team2"])],
+            key=lambda p: p["projected_points"],
+            reverse=True,
+        )
+        total += sum(p["projected_points"] for p in eligible)
+        if len(eligible) >= 1:
+            total += eligible[0]["projected_points"] * 1.0
+        if len(eligible) >= 2:
+            total += eligible[1]["projected_points"] * 0.5
+    return total
 
 
 def _evaluate_fitness(
@@ -407,8 +434,8 @@ def _evaluate_fitness(
     mc_runs: int,
     evolved: bool,
     params_path: Path | None,
-    field_size: int = 6,
-    marquee_pressure: float = 1.0,
+    field_size: int | tuple[int, int] = 6,
+    marquee_pressure: float | tuple[float, float] = 1.0,
 ) -> float:
     """
     Run mc_runs auctions and compute composite fitness:
@@ -417,23 +444,36 @@ def _evaluate_fitness(
     The budget_utilization term directly penalises leftover purse, closing
     the gap between strategies that win games and those that spend efficiently.
     """
+    from .pta_strategies import PTAManager as _PTAManager
+
     TargetCls, _ = STRATEGY_REGISTRY[target_name]
     all_opp_agents = [
         instantiate(nm, evolved=evolved, params_path=params_path)
         for nm in opponent_names
     ]
-    n_opps = min(field_size - 1, len(all_opp_agents))
 
     wins = 0
     scores: list[float] = []
     purses: list[float] = []
     for _ in range(mc_runs):
+        fs_i = (
+            random.randint(field_size[0], field_size[1])
+            if isinstance(field_size, tuple)
+            else field_size
+        )
+        n_opps = min(max(1, fs_i - 1), len(all_opp_agents))
         sampled_opps = random.sample(all_opp_agents, n_opps)
         target_agent = TargetCls(name=target_name, params=copy.deepcopy(params))
         opp_copies = [copy.deepcopy(a) for a in sampled_opps]
-        if marquee_pressure > 1.0:
+        mp_i = (
+            random.uniform(marquee_pressure[0], marquee_pressure[1])
+            if isinstance(marquee_pressure, tuple)
+            else marquee_pressure
+        )
+        if mp_i > 1.0:
             for opp in opp_copies:
-                _wrap_marquee_pressure(opp, marquee_pressure)
+                if not isinstance(opp, _PTAManager):
+                    _wrap_marquee_pressure(opp, mp_i)
         agents = [target_agent] + opp_copies
         run_auction([p.copy() for p in pool], agents, verbose=False)
         sim = {a.name: a.season_score() for a in agents}
@@ -480,8 +520,8 @@ def _ga_evolve(
     population: int,
     evolved: bool,
     params_path: Path | None,
-    field_size: int = 6,
-    marquee_pressure: float = 1.0,
+    field_size: int | tuple[int, int] = 6,
+    marquee_pressure: float | tuple[float, float] = 1.0,
 ) -> EvoResult:
     """
     Self-adaptive GA with BLX-α crossover, log-normal σ evolution,
@@ -629,8 +669,8 @@ def _cmaes_evolve(
     mc_runs: int,
     evolved: bool,
     params_path: Path | None,
-    field_size: int = 6,
-    marquee_pressure: float = 1.0,
+    field_size: int | tuple[int, int] = 6,
+    marquee_pressure: float | tuple[float, float] = 1.0,
 ) -> EvoResult:
     """CMA-ES via the `cma` library."""
     try:
@@ -707,7 +747,7 @@ def _cmaes_evolve(
         es.tell(solutions, fitnesses)
         best_f = -min(fitnesses)
         fitness_history.append(best_f)
-        print(f"  CMA-ES iter {es.countiter:>3}  best_fitness={best_f:.4f}")
+        print(f"  CMA-ES iter {es.countiter:>3}  best_fitness={best_f:.4f}", flush=True)
 
     best_params = params_from_vec(es.result.xbest)
     return EvoResult(
@@ -737,8 +777,8 @@ def evolve_strategy(
     params_path: str | Path | None = None,
     save_path: str | Path | None = None,
     plot: bool = True,
-    field_size: int = 6,
-    marquee_pressure: float = 1.0,
+    field_size: int | tuple[int, int] = 6,
+    marquee_pressure: float | tuple[float, float] = 1.0,
 ) -> dict[str, EvoResult]:
     """
     Evolve parameters for target_strategy against a fixed opponent field.

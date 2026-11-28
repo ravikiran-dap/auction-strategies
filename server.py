@@ -563,7 +563,6 @@ def post_advice(req: AdviceRequest):
     remaining = [
         p for p in pool
         if p["player_name"] not in all_rostered
-        and p["player_name"] != player["player_name"]
     ]
 
     pool_by_role: dict[str, list] = {"BAT": [], "BOWL": [], "AR": [], "WK": []}

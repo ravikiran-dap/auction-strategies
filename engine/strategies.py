@@ -134,11 +134,10 @@ class Manager:
         return None
 
     def season_score(self) -> float:
-        """C/VC-aware fitness: base pts + Captain(2×)/VC(1.5×) bonus per match."""
-        base = sum(e["player"]["projected_points"] for e in self.roster)
+        """C/VC-aware fitness: all eligible players score 1× per match + Captain(+1×)/VC(+0.5×)."""
         if not SCHEDULE:
-            return base
-        cv_bonus = 0.0
+            return sum(e["player"]["projected_points"] for e in self.roster)
+        total = 0.0
         for match in SCHEDULE:
             eligible = sorted(
                 [e["player"] for e in self.roster
@@ -146,11 +145,12 @@ class Manager:
                 key=lambda p: p["projected_points"],
                 reverse=True,
             )
+            total += sum(p["projected_points"] for p in eligible)
             if len(eligible) >= 1:
-                cv_bonus += eligible[0]["projected_points"] * 1.0  # Captain +1×
+                total += eligible[0]["projected_points"] * 1.0  # Captain +1× (2× total)
             if len(eligible) >= 2:
-                cv_bonus += eligible[1]["projected_points"] * 0.5  # VC +0.5×
-        return base + cv_bonus
+                total += eligible[1]["projected_points"] * 0.5  # VC +0.5× (1.5× total)
+        return total
 
     # ── Shared helpers ───────────────────────────────────────────────────────
     def _desperation(self, wtp: float, state: dict, rnd: int) -> float:
@@ -230,10 +230,6 @@ class Manager:
         if not team:
             return False
         return sum(1 for e in self.roster if e["player"].get("ipl_team") == team) >= 3
-        return (
-            f"{self.name:<30} | {len(self.roster):>2}/{self.max_roster}"
-            f" | ₹{self.purse:>5.1f}Cr | {self.season_score():>6.0f}pts"
-        )
 
 
 # ═══════════════════════════════════════════════════════════

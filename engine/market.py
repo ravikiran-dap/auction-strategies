@@ -53,6 +53,9 @@ class MarketAnalyzer:
     def __init__(self):
         self._sales: list[SaleRecord] = []
         self._recent: deque[SaleRecord] = deque(maxlen=self.WINDOW)
+        self._lot_outcomes: deque[bool] = deque(maxlen=15)
+        self._unsold_count: int = 0
+        self._buyer_stats: dict[str, dict] = {}
 
     # ── Ingest ────────────────────────────────────────────────────────────────
     def record_sale(
@@ -64,10 +67,12 @@ class MarketAnalyzer:
     ) -> None:
         vorp = player.get("vorp", 0.0)
         fair = 0.5 + vorp * cr_per_vorp
+        tier = int(player.get("tier", 3))
+        role = player["role"]
         rec = SaleRecord(
             player_name=player["player_name"],
-            role=player["role"],
-            tier=player.get("tier", 3),
+            role=role,
+            tier=tier,
             projected_points=player["projected_points"],
             vorp=vorp,
             price=price,
@@ -76,8 +81,42 @@ class MarketAnalyzer:
         )
         self._sales.append(rec)
         self._recent.append(rec)
+        self._lot_outcomes.append(True)
+
+        ratio = rec.price / rec.vorp_fair_price if rec.vorp_fair_price > 0 else 1.0
+        b = self._buyer_stats.get(buyer)
+        if b is None:
+            b = {
+                "count": 0,
+                "ratio_sum": 0.0,
+                "total_spent": 0.0,
+                "tier_counts": {1: 0, 2: 0, 3: 0},
+                "tier_ratio_sums": {1: 0.0, 2: 0.0, 3: 0.0},
+                "role_counts": {"BAT": 0, "BOWL": 0, "AR": 0, "WK": 0},
+            }
+            self._buyer_stats[buyer] = b
+        b["count"] += 1
+        b["ratio_sum"] += ratio
+        b["total_spent"] += price
+        if tier in b["tier_counts"]:
+            b["tier_counts"][tier] += 1
+            b["tier_ratio_sums"][tier] += ratio
+        if role in b["role_counts"]:
+            b["role_counts"][role] += 1
+
+    def record_unsold(self, player: dict) -> None:
+        """Record an unsold lot outcome for market temperature tracking."""
+        self._unsold_count += 1
+        self._lot_outcomes.append(False)
 
     # ── Signals ───────────────────────────────────────────────────────────────
+    @property
+    def unsold_rate(self) -> float:
+        """Fraction of recent lots that went unsold."""
+        if not self._lot_outcomes:
+            return 0.0
+        return sum(1 for sold in self._lot_outcomes if not sold) / len(self._lot_outcomes)
+
     @property
     def market_premium_ratio(self) -> float:
         """Rolling mean of price / vorp_fair over last WINDOW sales."""
@@ -128,6 +167,67 @@ class MarketAnalyzer:
             return self.market_premium_ratio
         ratios = [r.price / r.vorp_fair_price for r in recent_role if r.vorp_fair_price > 0]
         return sum(ratios) / len(ratios) if ratios else 1.0
+
+    def premium_ratio_for_tier(self, tier: int, window: int = 8) -> float:
+        """Mean premium ratio restricted to a given tier over last `window` sales."""
+        recent_tier = [r for r in reversed(self._sales) if r.tier == tier][:window]
+        if not recent_tier:
+            return self.market_premium_ratio
+        ratios = [r.price / r.vorp_fair_price for r in recent_tier if r.vorp_fair_price > 0]
+        return sum(ratios) / len(ratios) if ratios else 1.0
+
+    @property
+    def t1_premium_ratio(self) -> float:
+        return self.premium_ratio_for_tier(1)
+
+    @property
+    def t2_premium_ratio(self) -> float:
+        return self.premium_ratio_for_tier(2)
+
+    @property
+    def t3_premium_ratio(self) -> float:
+        return self.premium_ratio_for_tier(3)
+
+    def buyer_pay_ratio(
+        self,
+        buyer: str,
+        tier: int | None = None,
+        prior_weight: float = 2.0,
+    ) -> float:
+        """
+        Bayesian-shrunk estimate of how aggressively `buyer` pays relative to
+        `vorp_fair_price`, optionally conditioned on player tier.
+        """
+        prior = self.premium_ratio_for_tier(tier) if tier in (1, 2, 3) else self.market_premium_ratio
+        stats = self._buyer_stats.get(buyer)
+        if not stats or stats["count"] == 0:
+            return max(0.4, min(3.0, prior))
+
+        if tier in (1, 2, 3):
+            t_cnt = stats["tier_counts"].get(tier, 0)
+            t_sum = stats["tier_ratio_sums"].get(tier, 0.0)
+            if t_cnt > 0:
+                est = (prior_weight * prior + t_sum) / (prior_weight + t_cnt)
+            else:
+                overall = stats["ratio_sum"] / stats["count"]
+                w = min(1.0, stats["count"] / 3.0) * 0.5
+                est = (1.0 - w) * prior + w * overall
+        else:
+            est = (prior_weight * prior + stats["ratio_sum"]) / (prior_weight + stats["count"])
+        return max(0.4, min(3.0, est))
+
+    def buyer_purchase_count(self, buyer: str) -> int:
+        """Return number of observed purchases by `buyer`."""
+        stats = self._buyer_stats.get(buyer)
+        return int(stats["count"]) if stats else 0
+
+    def expected_clearing_price(self, player: dict, cr_per_vorp: float) -> float:
+        """Estimate market-adjusted clearing price for `player`."""
+        base = float(player.get("base_price", 1.0))
+        vorp = float(player.get("vorp", 0.0))
+        tier = int(player.get("tier", 3))
+        fair = max(0.5, 0.5 + vorp * max(0.0, cr_per_vorp))
+        return max(base, fair * self.premium_ratio_for_tier(tier))
 
     def overdue_roles(self, remaining: list[dict]) -> list[str]:
         """

@@ -28,6 +28,7 @@ import math
 from dataclasses import dataclass, field, fields, asdict
 from typing import Optional
 
+from .features import extract_signals
 from .intel import intel_mult
 from .strategies import Manager, StrategyParams, STRATEGY_REGISTRY
 from .market import MarketAnalyzer, SquadBuilder
@@ -72,6 +73,7 @@ class PTAManager(Manager):
 
     def on_unsold(self, player: dict) -> None:
         """Called when a player goes unsold."""
+        self._market.record_unsold(player)
 
     # ── Helpers used by subclasses ────────────────────────────────────────────
     def _my_roster_players(self) -> list[dict]:
@@ -241,11 +243,16 @@ class SquadCompletionBidder(PTAManager):
             return 0.0
         p = self.params
 
-        priority = self._target_priority(player, state)
+        sig = extract_signals(self, player, state, self._market, compute_completion=False, compute_opp_standing=False)
+        marginal_ratio = max(0.0, sig.marginal_season_score / max(1.0, sig.marginal_alt_mean))
 
-        # Compute raw base WTP WITHOUT internal capping so multipliers work correctly.
-        premium = player["projected_points"] / max(1.0, self._alt_mean(player, state))
-        raw_wtp = self.cash_per_slot * (max(0.0, premium) ** p.base_exp)
+        priority = min(1.0, self._target_priority(player, state) + 0.10 * sig.uncovered_matches_unlocked_frac)
+
+        # Blend exact schedule-aware marginal value with raw points vs role alternatives
+        raw_premium = player["projected_points"] / max(1.0, self._alt_mean(player, state))
+        effective_premium = 0.65 * marginal_ratio + 0.35 * raw_premium
+        eff_exp = min(2.4, p.base_exp + max(0, len(state["agent_states"]) - 6) * 0.06)
+        raw_wtp = self.cash_per_slot * (max(0.0, effective_premium) ** eff_exp)
 
         # Tier-based multiplier based on priority score
         if priority >= p.must_bid_threshold:
@@ -260,14 +267,13 @@ class SquadCompletionBidder(PTAManager):
                 else p.floor_mult * 0.5
             )
 
-        # Role cliff boost: if this player is a large cliff above next-best in role,
-        # upgrade the multiplier — they are essentially irreplaceable.
-        all_remaining = [
-            pl for role_pool in state["pool_by_role"].values() for pl in role_pool
-        ]
-        cliff = self._market.role_cliff(player["role"], all_remaining)
-        if cliff > p.cliff_boost_threshold and priority >= p.useful_threshold:
-            mult = min(mult + p.cliff_must_bid_bonus, p.must_bid_mult + 0.5)
+        # Role cliff boost: if this player is the top remaining in their role AND
+        # has a large schedule-aware fractional cliff above next-best, upgrade multiplier.
+        role_pool = state["pool_by_role"].get(player["role"], [])
+        is_top_in_role = bool(role_pool) and role_pool[0]["player_name"] == player["player_name"]
+        if is_top_in_role:
+            if sig.marginal_role_cliff_frac > p.cliff_boost_threshold and priority >= p.useful_threshold:
+                mult = min(mult + p.cliff_must_bid_bonus, p.must_bid_mult + 0.5)
 
         wtp = raw_wtp * mult
 
@@ -278,10 +284,8 @@ class SquadCompletionBidder(PTAManager):
             deployment_boost = min(1.6, self.cash_per_slot / starting_pace)
             wtp *= deployment_boost
 
-        # Opponent shading (VampireMaximizer insight applied to dynamic context):
-        # • Must-bid player and opponents bid higher — raise to just beat them
-        # • Non-critical player and we clearly win — shade down to save budget
-        max_opp = self._opp_wtp_max(player, state)
+        # Opponent shading using online buyer-profiled max_opp_wtp
+        max_opp = sig.max_opp_wtp
         if priority >= p.must_bid_threshold and max_opp > wtp:
             # Can't afford to lose this player — set WTP just above max opponent estimate
             wtp = max_opp + p.shade_margin
@@ -412,6 +416,9 @@ class AdaptiveRecoveryManager(PTAManager):
             self._t1_seen += 1
             self._t1_remaining_est = max(0, self._t1_remaining_est - 1)
 
+        if self._substitute_target == player["player_name"]:
+            self._substitute_target = None
+
         # If a T1/T2 player we could have afforded was bought by an opponent,
         # log it as a lost target and accumulate the projected-points gap.
         if buyer != self.name and player.get("tier", 3) <= 2:
@@ -419,8 +426,8 @@ class AdaptiveRecoveryManager(PTAManager):
             # Count as lost if we had at least 1.5× the sale price remaining
             if self.purse >= price * 1.5:
                 self._lost_pts_gap += pts * 0.20  # marginal loss estimate
-                if self._substitute_target is None:
-                    self._substitute_target = None  # will resolve on next WTP call
+                self._lost_targets.append(player)
+                self._substitute_target = None  # elect fresh substitute for lost role on next WTP call
         if buyer != self.name and player.get("tier") == 1:
             self._lost_t1_count += 1
 
@@ -440,12 +447,16 @@ class AdaptiveRecoveryManager(PTAManager):
         all_remaining = [
             pl for role_pool in state["pool_by_role"].values() for pl in role_pool
         ]
-        priority = self._target_priority(player, state)
+        sig = extract_signals(self, player, state, self._market, compute_opp_standing=True)
+        marginal_ratio = max(0.0, sig.marginal_season_score / max(1.0, sig.marginal_alt_mean))
 
-        # Compute raw base WTP without internal capping (same fix as SCB: avoid
-        # double-desperation so multipliers actually work)
-        premium = player["projected_points"] / max(1.0, self._alt_mean(player, state))
-        raw_wtp = self.cash_per_slot * (max(0.0, premium) ** p.normal_exp)
+        priority = min(1.0, self._target_priority(player, state) + 0.10 * sig.uncovered_matches_unlocked_frac)
+
+        # Compute raw base WTP without internal capping, blending schedule-aware marginal value
+        raw_premium = player["projected_points"] / max(1.0, self._alt_mean(player, state))
+        effective_premium = 0.65 * marginal_ratio + 0.35 * raw_premium
+        eff_exp = min(2.4, p.normal_exp + max(0, len(state["agent_states"]) - 6) * 0.06)
+        raw_wtp = self.cash_per_slot * (max(0.0, effective_premium) ** eff_exp)
 
         # Hard skip: priority too low — bid base_price as a soft floor rather
         # than completely abstaining; this deploys idle budget on cheap fillers
@@ -463,24 +474,10 @@ class AdaptiveRecoveryManager(PTAManager):
         if self.cash_per_slot > starting_pace * 1.2:
             budget_deployment = min(1.6, self.cash_per_slot / starting_pace)
 
-        # Check recovery state — multi-signal trigger:
-        # 1. Relative standing below threshold (squad completion based)
-        # 2. Lost too many T1/T2 players by pts gap
-        # 3. PACE signal: spending significantly less per player than opponents on average
-        #    This fires early in the auction before completion estimates are reliable.
-        standing = self._relative_standing(state)
-
-        opp_avg_purse_per_slot = 0.0
-        opp_count = 0
-        for name, opp in state["agent_states"].items():
-            if name != self.name and opp["slots"] > 0:
-                opp_avg_purse_per_slot += opp["purse"] / opp["slots"]
-                opp_count += 1
-        if opp_count > 0:
-            opp_avg_purse_per_slot /= opp_count
+        # Check recovery state — multi-signal trigger using C/VC-aware standing
+        standing = sig.relative_standing_cvc
         pace_behind = (
-            opp_avg_purse_per_slot > 0
-            and self.cash_per_slot < opp_avg_purse_per_slot * 0.75
+            sig.my_cps_vs_field_avg < 0.75
             and len(self.roster) >= 3  # only meaningful once we have some data
         )
 
@@ -491,9 +488,10 @@ class AdaptiveRecoveryManager(PTAManager):
         )
 
         if in_recovery:
-            # Elect substitute target as needed
+            # Elect substitute target as needed (using most recent lost target's role)
             if self._substitute_target is None:
-                self._substitute_target = _find_substitute(player, all_remaining)
+                ref_player = self._lost_targets[-1] if self._lost_targets else player
+                self._substitute_target = _find_substitute(ref_player, all_remaining)
 
             if player["player_name"] == self._substitute_target:
                 mult = p.recovery_sub_boost        # 2.2 — get this player at any cost
@@ -541,6 +539,108 @@ class AdaptiveRecoveryManager(PTAManager):
         return self._desperation(wtp, state, rnd)
 
 
+# ═══════════════════════════════════════════════════════════════════════════════
+# STRATEGY PTA-3 — ShadowPriceBidder
+# ═══════════════════════════════════════════════════════════════════════════════
+@dataclass
+class ShadowPriceBidderParams(StrategyParams):
+    base_exp: float            = 1.50  # exponent on marginal Δseason_score ratio at 6 teams
+    exp_per_agent: float       = 0.08  # field-size scaling per extra team above 6
+    exp_cap: float             = 2.40  # max exponent
+    shadow_weight: float       = 0.25  # blend weight on shadow-price break-even vs relative anchor
+    cliff_boost: float         = 0.20  # multiplier bonus from marginal_role_cliff_frac
+    team_cliff_boost: float    = 0.15  # multiplier bonus from marginal_team_cliff_frac
+    near_scarcity_mult: float  = 1.08  # boost when near-set alternatives are scarce and role < 2
+    liquidity_exp: float       = 0.20  # exponent on my_cps_vs_field_avg
+    surplus_exp: float         = 0.45  # budget deployment boost when cash_per_slot > starting_pace
+    shade_margin: float        = 0.75  # ₹Cr margin above max_opp_wtp before shading non-elite
+    shade_floor: float         = 0.80  # minimum fraction kept when shading down
+    denial_weight: float       = 0.12  # aggression boost when rivals have C/VC or role need
+    overbid_dampen: float      = 0.88  # dampening when tier premium > 1.25 on sub-avg lot
+    new_team_premium: float    = 1.0   # franchise diversity modifier in Manager.bid()
+
+    def get_bounds(self):
+        return [
+            (1.0, 2.5),    # base_exp
+            (0.0, 0.20),   # exp_per_agent
+            (1.5, 3.5),    # exp_cap
+            (0.0, 0.75),   # shadow_weight
+            (0.0, 1.2),    # cliff_boost
+            (0.0, 1.0),    # team_cliff_boost
+            (1.0, 1.6),    # near_scarcity_mult
+            (-0.4, 0.6),   # liquidity_exp
+            (0.0, 1.5),    # surplus_exp
+            (0.25, 2.5),   # shade_margin
+            (0.55, 1.0),   # shade_floor
+            (0.0, 0.8),    # denial_weight
+            (0.65, 1.05),  # overbid_dampen
+            (0.8, 1.5),    # new_team_premium
+        ]
+
+
+class ShadowPriceBidder(PTAManager):
+    """
+    Economic shadow-price and schedule-aware marginal-value bidder.
+
+    Values each lot using exact marginal Δseason_score (including C/VC matchday
+    synergies), blends relative marginal opportunity cost with the shadow price
+    of ₹1 Cr (λ), and applies 2nd-price opponent shading and denial from
+    online buyer profiling.
+    """
+
+    params: ShadowPriceBidderParams
+
+    def willingness_to_pay(self, player: dict, state: dict, rnd: int) -> float:
+        if self.slots == 0:
+            return 0.0
+        p = self.params
+
+        sig = extract_signals(self, player, state, self._market, compute_opp_standing=False)
+        marginal_ratio = max(0.0, sig.marginal_season_score / max(1.0, sig.marginal_alt_mean))
+
+        n_agents = max(2, len(state["agent_states"]))
+        eff_exp = min(p.exp_cap, max(0.8, p.base_exp + (n_agents - 6) * p.exp_per_agent))
+        v_rel = self.cash_per_slot * (marginal_ratio ** eff_exp)
+
+        if sig.shadow_price > 1.0:
+            wtp = p.shadow_weight * sig.break_even_price + (1.0 - p.shadow_weight) * v_rel
+        else:
+            wtp = v_rel
+
+        # Scarcity & marginal cliffs
+        wtp *= 1.0 + p.cliff_boost * sig.marginal_role_cliff_frac + p.team_cliff_boost * sig.marginal_team_cliff_frac
+        if sig.role_alts_near_norm < 0.20 and self.role_counts.get(player["role"], 0) < 2:
+            wtp *= p.near_scarcity_mult
+
+        # Field liquidity & surplus deployment
+        rel_cps = max(0.5, min(2.0, sig.my_cps_vs_field_avg))
+        wtp *= max(0.75, min(1.35, rel_cps ** p.liquidity_exp))
+        starting_pace = self.total_purse / max(1, self.max_roster)
+        if self.cash_per_slot > starting_pace * 1.1:
+            wtp *= min(1.8, (self.cash_per_slot / starting_pace) ** p.surplus_exp)
+
+        # Opponent 2nd-price shading & denial
+        if marginal_ratio >= 0.95:
+            wtp *= 1.0 + p.denial_weight * max(sig.cvc_synergy_opp_frac, sig.role_needy_opp_frac)
+        if marginal_ratio < 1.15 and sig.max_opp_wtp > 0 and wtp > sig.max_opp_wtp + p.shade_margin:
+            wtp = max(sig.max_opp_wtp + p.shade_margin, wtp * p.shade_floor)
+
+        # Tier-specific market temperature
+        tier = int(player.get("tier", 3))
+        if self._market.premium_ratio_for_tier(tier) > 1.25 and marginal_ratio < 1.0:
+            wtp *= p.overbid_dampen
+        if self._market.unsold_rate > 0.25 and marginal_ratio >= 0.95:
+            wtp *= 1.06
+
+        # Market intelligence: injury / form adjustment
+        im = intel_mult(player["player_name"])
+        if im == 0.0:
+            return player.get("base_price", 0.5)
+        wtp *= im
+
+        return self._desperation(wtp, state, rnd)
+
+
 # ── Helpers ───────────────────────────────────────────────────────────────────
 def _t1_still_in_pool(remaining: list[dict]) -> int:
     return sum(1 for p in remaining if p.get("tier") == 1)
@@ -561,9 +661,20 @@ def _find_substitute(lost_player: dict, remaining: list[dict]) -> Optional[str]:
 # ── Registration ──────────────────────────────────────────────────────────────
 def register_pta_strategies() -> None:
     """Call once at startup to add PTA strategies to the global registry."""
+    from .rl_agent import RLAttentionBidder, RLAttentionBidderParams, RLBidder, RLBidderParams
+
     STRATEGY_REGISTRY["SquadCompletionBidder"] = (
         SquadCompletionBidder, SquadCompletionBidderParams
     )
     STRATEGY_REGISTRY["AdaptiveRecoveryManager"] = (
         AdaptiveRecoveryManager, AdaptiveRecoveryManagerParams
+    )
+    STRATEGY_REGISTRY["ShadowPriceBidder"] = (
+        ShadowPriceBidder, ShadowPriceBidderParams
+    )
+    STRATEGY_REGISTRY["RLBidder"] = (
+        RLBidder, RLBidderParams
+    )
+    STRATEGY_REGISTRY["RLAttentionBidder"] = (
+        RLAttentionBidder, RLAttentionBidderParams
     )

@@ -34,7 +34,13 @@ NOISE_LO = -0.25
 NOISE_HI = 0.50
 
 
-def build_state(agents: list["Manager"], remaining: list[dict]) -> dict:
+def build_state(
+    agents: list["Manager"],
+    remaining: list[dict],
+    *,
+    lot_idx: int = 0,
+    rnd: int = 1,
+) -> dict:
     """
     Compute the auction state dict delivered to every strategy's willingness_to_pay().
 
@@ -43,6 +49,8 @@ def build_state(agents: list["Manager"], remaining: list[dict]) -> dict:
       cr_per_vorp        float  (available spendable cash / sum of remaining VORP)
       pool_by_role       dict[role, list[player]]  sorted by projected_points desc
       agent_states       dict[name, {purse, slots, mandatory, name}]
+      lot_idx            int    1-based global lot counter within the auction
+      round              int    current auction round (1 = main, 2+ = re-entry)
     """
     avail = sum(
         max(0.0, a.purse - 1.0 * max(0, a.mandatory - 1)) for a in agents
@@ -70,7 +78,101 @@ def build_state(agents: list["Manager"], remaining: list[dict]) -> dict:
             }
             for a in agents
         },
+        "lot_idx": lot_idx,
+        "round": rnd,
     }
+
+
+def resolve_lot(
+    player: dict,
+    agents: list["Manager"],
+    state: dict,
+    rnd: int,
+    *,
+    verbose: bool = False,
+    purchase_log: list[dict] | None = None,
+    wtp_overrides: dict[str, float] | None = None,
+) -> tuple[bool, list[dict], list[str]]:
+    """
+    Resolve a single lot via the ascending-bid loop.
+
+    Returns:
+        (sold, fire_sold_players, fire_sale_agent_names)
+    """
+    floor = player.get("base_price", MIN_BID)  # tier-based bid floor
+    active = [a for a in agents if a.slots > 0 and a.max_bid >= floor]
+
+    # Compute WTP for each active agent (with noise, unless explicitly overridden)
+    wtp: dict[str, float] = {}
+    for a in active:
+        if wtp_overrides is not None and a.name in wtp_overrides:
+            wtp[a.name] = min(float(wtp_overrides[a.name]), a.max_bid)
+        else:
+            raw = a.bid(player, state, rnd)
+            noise = random.uniform(NOISE_LO, NOISE_HI) if raw > MIN_BID else 0.0
+            wtp[a.name] = min(raw + noise, a.max_bid)
+
+    if not any(v >= floor for v in wtp.values()):
+        for a in agents:
+            if hasattr(a, "on_unsold"):
+                a.on_unsold(player)
+        if verbose:
+            print(f"  ⛔ UNSOLD  {player['player_name']:<22} ({player['role']})")
+        return False, [], []
+
+    # Ascending bid loop — starts at tier base price
+    bid = 0.0
+    winner: str | None = None
+    going = True
+    while going:
+        going = False
+        for a in random.sample(active, len(active)):
+            if a.name == winner:
+                continue
+            ask = bid + BID_INCREMENT if winner else floor
+            if wtp[a.name] >= ask and ask <= a.max_bid:
+                bid, winner, going = ask, a.name, True
+                break
+
+    assert winner is not None
+    winning_agent = next(a for a in agents if a.name == winner)
+    winning_agent.buy(player, bid)
+
+    # Notify all agents of this sale (PTAManager subclasses use this
+    # to update live market state; base Manager has a no-op default)
+    for a in agents:
+        if hasattr(a, "on_sale"):
+            a.on_sale(player, bid, winner, state["cr_per_vorp"])
+    if purchase_log is not None:
+        purchase_log.append({
+            "strategy": winner,
+            "player": player["player_name"],
+            "role": player["role"],
+            "tier": player.get("tier", 3),
+            "price": bid,
+            "base_price": player.get("base_price", 1.0),
+            "projected_points": player["projected_points"],
+        })
+
+    if verbose:
+        tier_label = f"T{player.get('tier', '?')}"
+        print(
+            f"  🏏 {player['player_name']:<22} {player['role']:<4} {tier_label}"
+            f" → {winner:<30} ₹{bid:.2f}Cr  [{player['projected_points']:.0f}pts]"
+        )
+
+    # Fire-sale check
+    fire_sold: list[dict] = []
+    fire_sale_names: list[str] = []
+    for a in agents:
+        returned = a.fire_sale()
+        if returned:
+            fire_sold.append(returned)
+            fire_sale_names.append(a.name)
+            if verbose:
+                print(f"  🔥 {a.name} fire-sales {returned['player_name']}")
+
+    return True, fire_sold, fire_sale_names
 
 
 def run_auction(
@@ -99,6 +201,7 @@ def run_auction(
     lot_pool = order_pool(list(pool))
     unsold: list[dict] = []
     rnd = 1
+    global_lot_idx = 0
 
     while lot_pool:
         if verbose and rnd > 1:
@@ -108,77 +211,18 @@ def run_auction(
         lot_pool = []
         bought = 0
 
-        for player in current_lots:
-            remaining = current_lots + unsold + lot_pool
-            state = build_state(agents, remaining)
-            floor = player.get("base_price", MIN_BID)  # tier-based bid floor
-            active = [a for a in agents if a.slots > 0 and a.max_bid >= floor]
-
-            # Compute WTP for each active agent (with noise)
-            wtp: dict[str, float] = {}
-            for a in active:
-                raw = a.bid(player, state, rnd)
-                noise = random.uniform(NOISE_LO, NOISE_HI) if raw > MIN_BID else 0.0
-                wtp[a.name] = min(raw + noise, a.max_bid)
-
-            if not any(v >= floor for v in wtp.values()):
+        for idx, player in enumerate(current_lots):
+            global_lot_idx += 1
+            remaining = current_lots[idx:] + unsold + lot_pool
+            state = build_state(agents, remaining, lot_idx=global_lot_idx, rnd=rnd)
+            sold, returned_players, _ = resolve_lot(
+                player, agents, state, rnd, verbose=verbose, purchase_log=purchase_log
+            )
+            if sold:
+                bought += 1
+                lot_pool.extend(returned_players)
+            else:
                 unsold.append(player)
-                for a in agents:
-                    if hasattr(a, "on_unsold"):
-                        a.on_unsold(player)
-                if verbose:
-                    print(f"  ⛔ UNSOLD  {player['player_name']:<22} ({player['role']})")
-                continue
-
-            # Ascending bid loop — starts at tier base price
-            bid = 0.0
-            winner: str | None = None
-            going = True
-            while going:
-                going = False
-                for a in random.sample(active, len(active)):
-                    if a.name == winner:
-                        continue
-                    ask = bid + BID_INCREMENT if winner else floor
-                    if wtp[a.name] >= ask and ask <= a.max_bid:
-                        bid, winner, going = ask, a.name, True
-                        break
-
-            assert winner is not None
-            winning_agent = next(a for a in agents if a.name == winner)
-            winning_agent.buy(player, bid)
-
-            # Notify all agents of this sale (PTAManager subclasses use this
-            # to update live market state; base Manager has a no-op default)
-            for a in agents:
-                if hasattr(a, "on_sale"):
-                    a.on_sale(player, bid, winner, state["cr_per_vorp"])
-            if purchase_log is not None:
-                purchase_log.append({
-                    "strategy": winner,
-                    "player": player["player_name"],
-                    "role": player["role"],
-                    "tier": player.get("tier", 3),
-                    "price": bid,
-                    "base_price": player.get("base_price", 1.0),
-                    "projected_points": player["projected_points"],
-                })
-            bought += 1
-
-            if verbose:
-                tier_label = f"T{player.get('tier', '?')}"
-                print(
-                    f"  🏏 {player['player_name']:<22} {player['role']:<4} {tier_label}"
-                    f" → {winner:<30} ₹{bid:.2f}Cr  [{player['projected_points']:.0f}pts]"
-                )
-
-            # Fire-sale check
-            for a in agents:
-                returned = a.fire_sale()
-                if returned:
-                    lot_pool.append(returned)
-                    if verbose:
-                        print(f"  🔥 {a.name} fire-sales {returned['player_name']}")
 
         if bought == 0:
             break
