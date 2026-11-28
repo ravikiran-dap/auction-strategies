@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING, Optional
 
 import numpy as np
 
+from .market import _resolve_vorp
+
 if TYPE_CHECKING:
     from .market import MarketAnalyzer
     from .strategies import Manager
@@ -67,14 +69,21 @@ class ScheduleIndex:
                     top2[m] = pts
         return top1, top2
 
-    def season_score(self, roster: list[dict]) -> float:
+    def season_score(
+        self,
+        roster: list[dict],
+        *,
+        top1: list[float] | None = None,
+        top2: list[float] | None = None,
+    ) -> float:
         """Exact match-by-match season_score identical to Manager.season_score()."""
         if not roster:
             return 0.0
         if self.num_matches == 0:
             return sum(float(p["projected_points"]) for p in roster)
 
-        top1, top2 = self.match_top2(roster)
+        if top1 is None or top2 is None:
+            top1, top2 = self.match_top2(roster)
         tm_map = self.team_matches
         base = 0.0
         for p in roster:
@@ -367,6 +376,8 @@ def _select_completion_candidates(
     cr_per_vorp: float,
     market: Optional["MarketAnalyzer"],
     candidate_limit: int,
+    state: dict | None = None,
+    rem_sorted: list[dict] | None = None,
 ) -> list[tuple[dict, float]]:
     """Select top candidates (ensuring per-role coverage) paired with expected price."""
     if not remaining:
@@ -375,23 +386,32 @@ def _select_completion_candidates(
     picked_names: set[str] = set()
     selected: list[dict] = []
 
-    by_role: dict[str, list[dict]] = {"BAT": [], "BOWL": [], "AR": [], "WK": []}
-    for p in remaining:
-        r = p.get("role", "BAT")
-        if r in by_role:
-            by_role[r].append(p)
-
-    # Ensure at least top-3 per role so role minimums can always be met
-    for plist in by_role.values():
-        plist.sort(key=lambda x: x["projected_points"], reverse=True)
-        for p in plist[:3]:
-            nm = p["player_name"]
-            if nm not in picked_names:
-                picked_names.add(nm)
-                selected.append(p)
+    pool_by_role = state.get("pool_by_role") if state is not None else None
+    if pool_by_role:
+        for plist in pool_by_role.values():
+            for p in plist[:3]:
+                nm = p["player_name"]
+                if nm not in picked_names:
+                    picked_names.add(nm)
+                    selected.append(p)
+    else:
+        by_role: dict[str, list[dict]] = {"BAT": [], "BOWL": [], "AR": [], "WK": []}
+        for p in remaining:
+            r = p.get("role", "BAT")
+            if r in by_role:
+                by_role[r].append(p)
+        for plist in by_role.values():
+            plist.sort(key=lambda x: x["projected_points"], reverse=True)
+            for p in plist[:3]:
+                nm = p["player_name"]
+                if nm not in picked_names:
+                    picked_names.add(nm)
+                    selected.append(p)
 
     if len(selected) < candidate_limit:
-        overall = sorted(remaining, key=lambda x: x["projected_points"], reverse=True)
+        overall = rem_sorted if rem_sorted is not None else sorted(
+            remaining, key=lambda x: x["projected_points"], reverse=True
+        )
         for p in overall:
             if len(selected) >= candidate_limit:
                 break
@@ -410,7 +430,7 @@ def _select_completion_candidates(
         out: list[tuple[dict, float]] = []
         for p in selected:
             base = float(p.get("base_price", 1.0))
-            vorp = float(p.get("vorp", 0.0))
+            vorp = _resolve_vorp(p, state=state)
             t_idx = min(3, max(1, int(p.get("tier", 3)))) - 1
             fair = max(0.5, 0.5 + vorp * cr_pos)
             out.append((p, max(base, fair * tier_prems[t_idx])))
@@ -419,10 +439,34 @@ def _select_completion_candidates(
     out = []
     for p in selected:
         base = float(p.get("base_price", 1.0))
-        vorp = float(p.get("vorp", 0.0))
+        vorp = _resolve_vorp(p, state=state)
         est = max(base, 0.5 + vorp * cr_pos)
         out.append((p, est))
     return out
+
+
+def _build_cand_info(
+    candidates: list[tuple[dict, float]],
+    schedule_idx: ScheduleIndex,
+) -> tuple[list[tuple[float, tuple[int, ...], str, float, float]], list[list[int]]]:
+    tm_map = schedule_idx.team_matches
+    n_matches = schedule_idx.num_matches
+    cand_tuples = [
+        (
+            float(cand["projected_points"]),
+            tm_map.get(cand.get("ipl_team", ""), ()),
+            cand["role"],
+            est_p,
+            1.0 / (est_p if est_p > 0.5 else 0.5),
+        )
+        for cand, est_p in candidates
+    ]
+    match_cands: list[list[int]] = [[] for _ in range(n_matches)] if n_matches > 0 else []
+    if n_matches > 0:
+        for idx, (_, c_matches, _, _, _) in enumerate(cand_tuples):
+            for m in c_matches:
+                match_cands[m].append(idx)
+    return cand_tuples, match_cands
 
 
 def _greedy_complete_score(
@@ -437,6 +481,7 @@ def _greedy_complete_score(
     init_top1: list[float],
     init_top2: list[float],
     init_roles: dict[str, int],
+    cand_info: tuple[list[tuple[float, tuple[int, ...], str, float, float]], list[list[int]]] | None = None,
 ) -> float:
     """Fast incremental greedy squad completion respecting mandatory reserves and ROLE_MIN."""
     if slots <= 0 or not candidates:
@@ -445,29 +490,34 @@ def _greedy_complete_score(
     top1 = list(init_top1)
     top2 = list(init_top2)
     cur_score = init_score
-    role_counts = dict(init_roles)
+    need_bat = init_roles.get("BAT", 0) < 1
+    need_bowl = init_roles.get("BOWL", 0) < 1
+    need_ar = init_roles.get("AR", 0) < 1
+    need_wk = init_roles.get("WK", 0) < 1
     purse = budget
     rem_mand = mandatory
-    used = [False] * len(candidates)
-    tm_map = schedule_idx.team_matches
+    n_cands = len(candidates)
+    used = [False] * n_cands
     has_sched = schedule_idx.num_matches > 0
 
-    cand_tuples = [
-        (
-            float(cand["projected_points"]),
-            tm_map.get(cand.get("ipl_team", ""), ()),
-            cand["role"],
-            est_p,
-        )
-        for cand, est_p in candidates
-    ]
+    if cand_info is None:
+        cand_tuples, match_cands = _build_cand_info(candidates, schedule_idx)
+    else:
+        cand_tuples, match_cands = cand_info
 
-    for _ in range(slots):
+    if has_sched:
+        deltas = [0.0] * n_cands
+        dirty = [True] * n_cands
+    else:
+        deltas = [ct[0] for ct in cand_tuples]
+        dirty = [False] * n_cands
+
+    for _ in range(min(slots, n_cands)):
         avail_cash = max(0.0, purse - 1.0 * max(0, rem_mand - 1))
         if avail_cash <= 0.0:
             break
 
-        needed_roles = {r for r, mn in _ROLE_MIN.items() if role_counts.get(r, 0) < mn}
+        has_needed = need_bat or need_bowl or need_ar or need_wk
 
         best_idx = -1
         best_ratio = -1.0
@@ -475,32 +525,40 @@ def _greedy_complete_score(
         best_price = 0.0
 
         # Two-pass priority: satisfy needed_roles first if affordable
-        for require_needed in (True, False):
-            if require_needed and not needed_roles:
-                continue
-            for idx, (pts, c_matches, c_role, est_p) in enumerate(cand_tuples):
+        passes = (True, False) if has_needed else (False,)
+        for require_needed in passes:
+            for idx, (pts, c_matches, c_role, est_p, inv_p) in enumerate(cand_tuples):
                 if used[idx] or est_p > avail_cash:
                     continue
-                if require_needed and c_role not in needed_roles:
-                    continue
-                if has_sched:
-                    delta = 0.0
+                if require_needed:
+                    if c_role == "BAT" and not need_bat:
+                        continue
+                    if c_role == "BOWL" and not need_bowl:
+                        continue
+                    if c_role == "AR" and not need_ar:
+                        continue
+                    if c_role == "WK" and not need_wk:
+                        continue
+                if dirty[idx]:
+                    d = 0.0
                     for m in c_matches:
                         t1 = top1[m]
                         t2 = top2[m]
-                        delta += pts
+                        d += pts
                         if pts > t1:
-                            delta += pts - 0.5 * t1 - 0.5 * t2
+                            d += pts - 0.5 * t1 - 0.5 * t2
                         elif pts > t2:
-                            delta += 0.5 * (pts - t2)
+                            d += 0.5 * (pts - t2)
+                    deltas[idx] = d
+                    dirty[idx] = False
                 else:
-                    delta = pts
+                    d = deltas[idx]
 
-                ratio = delta / (est_p if est_p > 0.5 else 0.5)
+                ratio = d * inv_p
                 if ratio > best_ratio:
                     best_ratio = ratio
                     best_idx = idx
-                    best_delta = delta
+                    best_delta = d
                     best_price = est_p
             if best_idx >= 0:
                 break
@@ -509,19 +567,30 @@ def _greedy_complete_score(
             break
 
         used[best_idx] = True
-        pts, c_matches, r, _ = cand_tuples[best_idx]
+        pts, c_matches, r, _, _ = cand_tuples[best_idx]
         cur_score += best_delta
         purse -= best_price
         rem_mand = max(0, rem_mand - 1)
-        role_counts[r] = role_counts.get(r, 0) + 1
+        if r == "BAT":
+            need_bat = False
+        elif r == "BOWL":
+            need_bowl = False
+        elif r == "AR":
+            need_ar = False
+        elif r == "WK":
+            need_wk = False
 
         if has_sched:
             for m in c_matches:
                 if pts > top1[m]:
                     top2[m] = top1[m]
                     top1[m] = pts
+                    for ci in match_cands[m]:
+                        dirty[ci] = True
                 elif pts > top2[m]:
                     top2[m] = pts
+                    for ci in match_cands[m]:
+                        dirty[ci] = True
 
     return cur_score
 
@@ -538,12 +607,17 @@ def estimate_completion_and_shadow_price(
     *,
     candidate_limit: int = 36,
     candidates: list[tuple[dict, float]] | None = None,
+    cand_info: tuple[list[tuple[float, tuple[int, ...], str, float, float]], list[list[int]]] | None = None,
+    init_top1: list[float] | None = None,
+    init_top2: list[float] | None = None,
 ) -> tuple[float, float]:
     """
     Estimate C/VC-aware completed season_score and the marginal shadow price of ₹1 Cr (λ).
     Returns (projected_score, shadow_price_pts_per_cr).
     """
-    init_score = schedule_idx.season_score(roster)
+    if init_top1 is None or init_top2 is None:
+        init_top1, init_top2 = schedule_idx.match_top2(roster)
+    init_score = schedule_idx.season_score(roster, top1=init_top1, top2=init_top2)
     if slots <= 0 or not remaining:
         return init_score, 0.0
 
@@ -552,22 +626,25 @@ def estimate_completion_and_shadow_price(
     if not candidates:
         return init_score, 0.0
 
-    init_top1, init_top2 = schedule_idx.match_top2(roster)
     init_roles = {"BAT": 0, "BOWL": 0, "AR": 0, "WK": 0}
     for p in roster:
         r = p.get("role", "BAT")
         init_roles[r] = init_roles.get(r, 0) + 1
 
+    if cand_info is None:
+        cand_info = _build_cand_info(candidates, schedule_idx)
     proj_score = _greedy_complete_score(
         roster, purse, slots, mandatory, candidates, schedule_idx,
-        init_score=init_score, init_top1=init_top1, init_top2=init_top2, init_roles=init_roles,
+        init_score=init_score, init_top1=init_top1, init_top2=init_top2,
+        init_roles=init_roles, cand_info=cand_info,
     )
 
     if purse > 2.0:
         delta_cr = max(2.0, min(10.0, purse * 0.12))
         score_less = _greedy_complete_score(
             roster, max(0.0, purse - delta_cr), slots, mandatory, candidates, schedule_idx,
-            init_score=init_score, init_top1=init_top1, init_top2=init_top2, init_roles=init_roles,
+            init_score=init_score, init_top1=init_top1, init_top2=init_top2,
+            init_roles=init_roles, cand_info=cand_info,
         )
         shadow_price = max(0.0, (proj_score - score_less) / delta_cr)
     else:
@@ -663,6 +740,7 @@ class AuctionSignals:
     # Raw interpretable quantities
     marginal_season_score: float
     marginal_alt_mean: float
+    slot_reservation_delta: float
     expected_price: float
     shadow_price: float
     break_even_price: float
@@ -764,6 +842,7 @@ def extract_signals(
     schedule_idx: ScheduleIndex | None = None,
     compute_completion: bool = True,
     compute_opp_standing: bool = True,
+    ablate_est_wtp: bool = False,
 ) -> AuctionSignals:
     """
     Extract unified auction signals from `(agent, player, state, market)`.
@@ -780,7 +859,7 @@ def extract_signals(
     team = player.get("ipl_team", "")
     tier = int(player.get("tier", 3))
     pts = float(player.get("projected_points", 0.0))
-    vorp = float(player.get("vorp", 0.0))
+    vorp = _resolve_vorp(player, state=state)
     base_price = float(player.get("base_price", 1.0))
     cr_per_vorp = max(0.0, float(state.get("cr_per_vorp", 0.0)))
 
@@ -815,13 +894,28 @@ def extract_signals(
     else:
         marginal_alt_mean = max(1.0, marginal_score)
 
+    total_open_slots = sum(
+        int(st.get("slots", 0)) for st in state.get("agent_states", {}).values()
+    )
+    if total_open_slots <= 0:
+        total_open_slots = max(0, agent.slots)
+    if total_open_slots > 0 and remaining:
+        rem_sorted = sorted(remaining, key=lambda p: p["projected_points"], reverse=True)
+        s_idx = min(len(rem_sorted), total_open_slots) - 1
+        slot_reservation_delta = schedule_idx.marginal_season_score(
+            roster_players, rem_sorted[s_idx], top1=top1, top2=top2
+        )
+    else:
+        rem_sorted = None
+        slot_reservation_delta = 0.0
+
     # 5. Market & liquidity
     if market is not None:
         m_prem = market.market_premium_ratio
         t_prem = market.premium_ratio_for_tier(tier)
         r_prem = market.premium_ratio_for_role(role)
         unsold_r = market.unsold_rate
-        exp_price = market.expected_clearing_price(player, cr_per_vorp)
+        exp_price = market.expected_clearing_price(player, cr_per_vorp, state=state)
     else:
         m_prem = t_prem = r_prem = 1.0
         unsold_r = 0.0
@@ -831,10 +925,19 @@ def extract_signals(
     opp_dyn = estimate_opponent_dynamics(
         player, agent.name, state, market, exp_price, role_alt_mean
     )
+    if ablate_est_wtp:
+        opp_dyn["max_opp_wtp"] = 0.0
+        opp_dyn["second_opp_wtp"] = 0.0
+        opp_dyn["mean_opp_wtp"] = 0.0
+        opp_dyn["n_contenders"] = 0.0
+        opp_dyn["n_strong_contenders"] = 0.0
 
     # 7. Shadow price & C/VC-aware standing
     if compute_completion:
-        cands = _select_completion_candidates(remaining, cr_per_vorp, market, candidate_limit=20)
+        cands = _select_completion_candidates(
+            remaining, cr_per_vorp, market, candidate_limit=18, state=state, rem_sorted=rem_sorted
+        )
+        cand_info = _build_cand_info(cands, schedule_idx) if cands else None
         my_proj, shadow_price = estimate_completion_and_shadow_price(
             roster_players,
             agent.purse,
@@ -845,25 +948,30 @@ def extract_signals(
             market,
             schedule_idx,
             candidates=cands,
+            cand_info=cand_info,
+            init_top1=top1,
+            init_top2=top2,
         )
     else:
         cands = []
-        my_proj = schedule_idx.season_score(roster_players)
+        cand_info = None
+        my_proj = schedule_idx.season_score(roster_players, top1=top1, top2=top2)
         shadow_price = 0.0
 
     if compute_completion and compute_opp_standing:
         opp_projs: list[float] = []
-        opp_cands = cands[:12]
+        opp_cands = cands[:6]
+        opp_cand_info = _build_cand_info(opp_cands, schedule_idx) if opp_cands else None
         for nm, st in state.get("agent_states", {}).items():
             if nm == agent.name:
                 continue
             opp_roster = st.get("roster_players", [])
-            opp_init = schedule_idx.season_score(opp_roster)
             opp_slots = int(st.get("slots", 0))
             if opp_slots <= 0 or not opp_cands:
-                opp_projs.append(opp_init)
+                opp_projs.append(schedule_idx.season_score(opp_roster))
             else:
                 ot1, ot2 = schedule_idx.match_top2(opp_roster)
+                opp_init = schedule_idx.season_score(opp_roster, top1=ot1, top2=ot2)
                 oroles = {"BAT": 0, "BOWL": 0, "AR": 0, "WK": 0}
                 for op in opp_roster:
                     or_r = op.get("role", "BAT")
@@ -880,6 +988,7 @@ def extract_signals(
                         init_top1=ot1,
                         init_top2=ot2,
                         init_roles=oroles,
+                        cand_info=opp_cand_info,
                     )
                 )
     else:
@@ -907,10 +1016,10 @@ def extract_signals(
     if shadow_price > 1.0 and best_alt is not None:
         alt_delta = schedule_idx.marginal_season_score(roster_players, best_alt, top1=top1, top2=top2)
         if market is not None:
-            alt_exp_price = market.expected_clearing_price(best_alt, cr_per_vorp)
+            alt_exp_price = market.expected_clearing_price(best_alt, cr_per_vorp, state=state)
         else:
             alt_base = float(best_alt.get("base_price", 1.0))
-            alt_vorp = float(best_alt.get("vorp", 0.0))
+            alt_vorp = _resolve_vorp(best_alt, state=state)
             alt_exp_price = max(alt_base, 0.5 + alt_vorp * cr_per_vorp)
         break_even = max(0.0, min(agent.max_bid * 1.5, alt_exp_price + (marginal_score - alt_delta) / shadow_price))
     else:
@@ -924,6 +1033,7 @@ def extract_signals(
     return AuctionSignals(
         marginal_season_score=marginal_score,
         marginal_alt_mean=marginal_alt_mean,
+        slot_reservation_delta=slot_reservation_delta,
         expected_price=exp_price,
         shadow_price=shadow_price,
         break_even_price=break_even,
@@ -1020,6 +1130,7 @@ def extract_attention_obs(
     market: Optional["MarketAnalyzer"] = None,
     *,
     schedule_idx: ScheduleIndex | None = None,
+    ablate_est_wtp: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Extract set-attention observation tuple `(global_vec, opp_mat, opp_mask)`:
@@ -1038,6 +1149,7 @@ def extract_attention_obs(
         schedule_idx=schedule_idx,
         compute_completion=True,
         compute_opp_standing=False,
+        ablate_est_wtp=ablate_est_wtp,
     )
 
     my_roster = [e["player"] for e in agent.roster]
@@ -1051,9 +1163,12 @@ def extract_attention_obs(
     base_price = float(player.get("base_price", 1.0))
 
     role_pool = state.get("pool_by_role", {}).get(role, [])
-    alts = role_pool[: max(1, 4 - agent.role_counts.get(role, 0))]
-    role_alt_mean = sum(p["projected_points"] for p in alts) / len(alts) if alts else 75.0
-    qual_factor = max(0.0, pts / max(1.0, role_alt_mean)) ** 1.35
+    if not ablate_est_wtp:
+        alts = role_pool[: max(1, 4 - agent.role_counts.get(role, 0))]
+        role_alt_mean = sum(p["projected_points"] for p in alts) / len(alts) if alts else 75.0
+        qual_factor = max(0.0, pts / max(1.0, role_alt_mean)) ** 1.35
+    else:
+        qual_factor = 1.0
 
     active_opps = [
         (nm, st)
@@ -1081,9 +1196,11 @@ def extract_attention_obs(
 
         opp_role_count = sum(1 for p in opp_roster if p["role"] == role)
         opp_team_count = sum(1 for p in opp_roster if team and p.get("ipl_team") == team)
-        role_mult = 1.2 if opp_role_count < 1 else 1.0
-        cvc_mult = 1.15 if opp_team_count == 1 else (0.90 if opp_team_count >= 3 else 1.0)
-        if opp_max_bid >= base_price:
+        if ablate_est_wtp:
+            est_wtp = 0.0
+        elif opp_max_bid >= base_price:
+            role_mult = 1.2 if opp_role_count < 1 else 1.0
+            cvc_mult = 1.15 if opp_team_count == 1 else (0.90 if opp_team_count >= 3 else 1.0)
             est_wtp = min(opp_max_bid, opp_cps * qual_factor * buyer_mult * role_mult * cvc_mult)
         else:
             est_wtp = 0.0
@@ -1098,23 +1215,24 @@ def extract_attention_obs(
         else:
             team_syn_feat = 0.0
 
-        row = np.asarray(
-            [
-                purse / 120.0,
-                slots / 16.0,
-                mand / 13.0,
-                min(4.0, opp_cps / my_cps),
-                min(4.0, opp_max_bid / max(1.0, sig.expected_price)),
-                buyer_mult,
-                role_need_feat,
-                team_syn_feat,
-                min(4.0, est_wtp / my_cps),
-                max(-3.0, min(3.0, (opp_cur_score - my_cur_score) / 10000.0)),
-            ],
-            dtype=np.float32,
-        )
-        opp_mat[i] = np.clip(np.nan_to_num(row, nan=0.0, posinf=5.0, neginf=-5.0), -5.0, 5.0)
+        opp_mat[i, 0] = purse / 120.0
+        opp_mat[i, 1] = slots / 16.0
+        opp_mat[i, 2] = mand / 13.0
+        opp_mat[i, 3] = min(4.0, opp_cps / my_cps)
+        opp_mat[i, 4] = min(4.0, opp_max_bid / max(1.0, sig.expected_price))
+        opp_mat[i, 5] = buyer_mult
+        opp_mat[i, 6] = role_need_feat
+        opp_mat[i, 7] = team_syn_feat
+        opp_mat[i, 8] = min(4.0, est_wtp / my_cps)
+        opp_mat[i, 9] = max(-3.0, min(3.0, (opp_cur_score - my_cur_score) / 10000.0))
         opp_mask[i] = 1.0
+
+    if active_opps:
+        opp_mat[:len(active_opps)] = np.clip(
+            np.nan_to_num(opp_mat[:len(active_opps)], nan=0.0, posinf=5.0, neginf=-5.0),
+            -5.0,
+            5.0,
+        )
 
     m_ratio = sig.marginal_season_score / max(1.0, sig.marginal_alt_mean)
     marginal_ratio_log = max(-2.0, min(2.0, math.log(max(0.1, m_ratio))))

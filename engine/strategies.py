@@ -89,6 +89,7 @@ class Manager:
     total_purse: float = 120.0
     min_roster: int = 13
     max_roster: int = 16
+    allow_zero_pass: bool = False
     purse: float = field(init=False)
     roster: list = field(init=False)
     role_counts: dict = field(init=False)
@@ -187,6 +188,11 @@ class Manager:
         """Called by auction.py. Applies team diversity premium and floor bid minimum."""
         wtp = self.willingness_to_pay(player, state, rnd)
         wtp = self._apply_team_premium(wtp, player)
+
+        if self.allow_zero_pass:
+            if wtp < player.get("base_price", 0.5):
+                return 0.0
+            return wtp
 
         # Floor bid minimum: always willing to pay at least 1.5× base_price so
         # strategies with budget surplus don't pass on cheap T3 fillers entirely.

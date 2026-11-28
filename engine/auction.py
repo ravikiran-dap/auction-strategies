@@ -46,27 +46,77 @@ def build_state(
 
     Keys:
       players_remaining  int
-      cr_per_vorp        float  (available spendable cash / sum of remaining VORP)
+      cr_per_vorp        float  (available spendable cash / sum of remaining dynamic VORP)
       pool_by_role       dict[role, list[player]]  sorted by projected_points desc
+      dynamic_rep_levels dict[role, float]         remaining-demand replacement pts per role
+      dynamic_vorp_map   dict[player_name, float]  dynamic VORP for each remaining player
       agent_states       dict[name, {purse, slots, mandatory, name}]
       lot_idx            int    1-based global lot counter within the auction
       round              int    current auction round (1 = main, 2+ = re-entry)
     """
+    roles = ("BAT", "BOWL", "AR", "WK")
+    role_req = {"BAT": 1, "BOWL": 1, "AR": 1, "WK": 1}
+
     avail = sum(
         max(0.0, a.purse - 1.0 * max(0, a.mandatory - 1)) for a in agents
     )
-    rem_vorp = sum(p.get("vorp", 0.0) for p in remaining)
+    pool_by_role = {
+        role: sorted(
+            [p for p in remaining if p["role"] == role],
+            key=lambda x: x["projected_points"],
+            reverse=True,
+        )
+        for role in roles
+    }
+
+    # Track 2: Dynamic Remaining-Demand VORP
+    active_agents = [a for a in agents if a.slots > 0]
+    mand_demand = {r: 0 for r in roles}
+    non_mand_starter_slots = 0.0
+    for a in active_agents:
+        a_mand_role = 0
+        for r in roles:
+            need = max(0, role_req[r] - a.role_counts.get(r, 0))
+            mand_demand[r] += need
+            a_mand_role += need
+        starter_rem = max(0, min(a.slots, max(0, 11 - len(a.roster))) - a_mand_role)
+        non_mand_starter_slots += starter_rem
+
+    total_rem = len(remaining)
+    dynamic_rep_levels: dict[str, float] = {}
+    for r in roles:
+        r_pool = pool_by_role[r]
+        share = (len(r_pool) / total_rem) if total_rem > 0 else 0.25
+        d_r = mand_demand[r] + int(round(non_mand_starter_slots * share))
+        if not r_pool:
+            dynamic_rep_levels[r] = 0.0
+        elif d_r <= 0:
+            dynamic_rep_levels[r] = float(r_pool[0]["projected_points"])
+        elif d_r <= len(r_pool):
+            dynamic_rep_levels[r] = float(r_pool[d_r - 1]["projected_points"])
+        elif len(r_pool) < mand_demand[r]:
+            dynamic_rep_levels[r] = 0.0
+        else:
+            dynamic_rep_levels[r] = float(r_pool[-1]["projected_points"]) * 0.5
+
+    dynamic_vorp_map: dict[str, float] = {}
+    rem_dyn_vorp = 0.0
+    for p in remaining:
+        r = p.get("role", "BAT")
+        rep = dynamic_rep_levels.get(r, 0.0)
+        dv = max(0.0, float(p["projected_points"]) - rep)
+        dynamic_vorp_map[p["player_name"]] = dv
+        rem_dyn_vorp += dv
+
+    static_rem_vorp = sum(p.get("vorp", 0.0) for p in remaining)
+    rem_vorp = rem_dyn_vorp if rem_dyn_vorp > 1e-6 else static_rem_vorp
+
     return {
-        "players_remaining": len(remaining),
+        "players_remaining": total_rem,
         "cr_per_vorp": avail / rem_vorp if rem_vorp > 0 else 0.0,
-        "pool_by_role": {
-            role: sorted(
-                [p for p in remaining if p["role"] == role],
-                key=lambda x: x["projected_points"],
-                reverse=True,
-            )
-            for role in ["BAT", "BOWL", "AR", "WK"]
-        },
+        "pool_by_role": pool_by_role,
+        "dynamic_rep_levels": dynamic_rep_levels,
+        "dynamic_vorp_map": dynamic_vorp_map,
         "agent_states": {
             a.name: {
                 "purse": a.purse,
@@ -140,9 +190,17 @@ def resolve_lot(
 
     # Notify all agents of this sale (PTAManager subclasses use this
     # to update live market state; base Manager has a no-op default)
+    dyn_map = state.get("dynamic_vorp_map")
+    dyn_vorp = dyn_map.get(player["player_name"]) if dyn_map is not None else None
     for a in agents:
         if hasattr(a, "on_sale"):
-            a.on_sale(player, bid, winner, state["cr_per_vorp"])
+            if dyn_vorp is not None:
+                try:
+                    a.on_sale(player, bid, winner, state["cr_per_vorp"], dynamic_vorp=dyn_vorp)
+                except TypeError:
+                    a.on_sale(player, bid, winner, state["cr_per_vorp"])
+            else:
+                a.on_sale(player, bid, winner, state["cr_per_vorp"])
     if purchase_log is not None:
         purchase_log.append({
             "strategy": winner,

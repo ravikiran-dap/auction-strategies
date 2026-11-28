@@ -32,7 +32,7 @@ from typing import Any, Optional
 import numpy as np
 import torch
 import torch.nn as nn
-from torch.distributions import Normal
+from torch.distributions import Bernoulli, Normal
 
 from .auction import MIN_BID, build_state, resolve_lot, run_auction
 from .export import load_pool
@@ -51,10 +51,16 @@ from .rl_agent import (
     RLAttentionBidderParams,
     action_to_wtp,
     forward_attention_numpy,
+    forward_attention_two_head_numpy,
     wtp_to_action,
 )
 from .rl_env import _ELITE_OPPONENTS, _RLPlaceholderAgent, _RLPlaceholderParams
 from .simulation import _wrap_marquee_pressure
+from .stochastic import (
+    perturb_pool_for_opponent,
+    stochastic_season_scores,
+    wrap_agent_private_pool,
+)
 from .strategies import STRATEGY_REGISTRY, instantiate
 
 DEFAULT_ATTN_CKPT_PATH = Path(__file__).resolve().parent.parent / "models" / "rl_attn_checkpoint.pt"
@@ -65,7 +71,7 @@ _WORKER_INITIALIZED = False
 
 
 class AttentionActorCritic(nn.Module):
-    """Set-Attention Actor-Critic matching `forward_attention_numpy`."""
+    """Two-Head Set-Attention Actor-Critic matching `forward_attention_two_head_numpy`."""
 
     def __init__(
         self,
@@ -76,16 +82,18 @@ class AttentionActorCritic(nn.Module):
     ):
         super().__init__()
         self.emb_dim = emb_dim
-        # Actor encoder + MLP
+        # Actor encoder + shared trunk + two heads (bid gate & continuous WTP)
         self.opp_enc = nn.Linear(opp_dim, emb_dim)
         self.query_proj = nn.Linear(global_dim, emb_dim)
-        self.actor_mlp = nn.Sequential(
+        self.actor_trunk = nn.Sequential(
             nn.Linear(global_dim + 2 * emb_dim, hidden_dim),
             nn.Tanh(),
             nn.Linear(hidden_dim, hidden_dim),
             nn.Tanh(),
-            nn.Linear(hidden_dim, 1),
         )
+        self.wtp_head = nn.Linear(hidden_dim, 1)
+        self.bid_head = nn.Linear(hidden_dim, 1)
+
         # Critic encoder + MLP
         self.critic_opp_enc = nn.Linear(opp_dim, emb_dim)
         self.critic_query_proj = nn.Linear(global_dim, emb_dim)
@@ -106,13 +114,17 @@ class AttentionActorCritic(nn.Module):
         ):
             nn.init.orthogonal_(mod.weight, gain=1.0)
             nn.init.zeros_(mod.bias)
-        for net in (self.actor_mlp, self.critic_mlp):
+        for net in (self.actor_trunk, self.critic_mlp):
             for m in net:
                 if isinstance(m, nn.Linear):
                     nn.init.orthogonal_(m.weight, gain=np.sqrt(2))
                     nn.init.zeros_(m.bias)
-        nn.init.orthogonal_(self.actor_mlp[-1].weight, gain=0.01)
+        nn.init.orthogonal_(self.wtp_head.weight, gain=0.01)
+        nn.init.zeros_(self.wtp_head.bias)
+        nn.init.orthogonal_(self.bid_head.weight, gain=0.01)
+        nn.init.zeros_(self.bid_head.bias)
         nn.init.orthogonal_(self.critic_mlp[-1].weight, gain=1.0)
+        nn.init.zeros_(self.critic_mlp[-1].bias)
 
     def _encode_set(
         self,
@@ -136,11 +148,22 @@ class AttentionActorCritic(nn.Module):
         max_pool = torch.where(has_opp, max_pool, torch.zeros_like(max_pool))
         return torch.cat([gx, attn_ctx, max_pool], dim=-1)
 
+    def actor_heads(
+        self, gx: torch.Tensor, ox: torch.Tensor, mask: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return `(logit_bid [B], mu_wtp [B, 1])`."""
+        fused = self._encode_set(gx, ox, mask, self.opp_enc, self.query_proj)
+        h = self.actor_trunk(fused)
+        logit_bid = self.bid_head(h).squeeze(-1)
+        mu_wtp = torch.tanh(self.wtp_head(h))
+        return logit_bid, mu_wtp
+
     def actor_mean(
         self, gx: torch.Tensor, ox: torch.Tensor, mask: torch.Tensor
     ) -> torch.Tensor:
-        fused = self._encode_set(gx, ox, mask, self.opp_enc, self.query_proj)
-        return torch.tanh(self.actor_mlp(fused))
+        """Continuous WTP head mean in [-1, 1], shape `(B, 1)`."""
+        _, mu_wtp = self.actor_heads(gx, ox, mask)
+        return mu_wtp
 
     def get_value(
         self, gx: torch.Tensor, ox: torch.Tensor, mask: torch.Tensor
@@ -153,17 +176,22 @@ class AttentionActorCritic(nn.Module):
         gx: torch.Tensor,
         ox: torch.Tensor,
         mask: torch.Tensor,
-        action: torch.Tensor | None = None,
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        mu = self.actor_mean(gx, ox, mask)
+        bid_action: torch.Tensor | None = None,
+        wtp_action: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        logit_bid, mu = self.actor_heads(gx, ox, mask)
         std = torch.exp(self.log_std).clamp(0.04, 0.25).expand_as(mu)
-        dist = Normal(mu, std)
-        if action is None:
-            action = dist.sample()
-        log_prob = dist.log_prob(action).sum(-1)
-        entropy = dist.entropy().sum(-1)
+        bid_dist = Bernoulli(logits=logit_bid)
+        wtp_dist = Normal(mu.squeeze(-1), std.squeeze(-1))
+        if bid_action is None:
+            bid_action = bid_dist.sample()
+        if wtp_action is None:
+            wtp_action = wtp_dist.sample()
+        bid_mask = (bid_action > 0.5).float()
+        log_prob = bid_dist.log_prob(bid_action) + bid_mask * wtp_dist.log_prob(wtp_action)
+        entropy = bid_dist.entropy() + bid_mask * wtp_dist.entropy()
         value = self.get_value(gx, ox, mask)
-        return action, log_prob, entropy, value
+        return bid_action, wtp_action, log_prob, entropy, value
 
 
 def build_attn_weights_dict(
@@ -173,23 +201,30 @@ def build_attn_weights_dict(
     o_mean: np.ndarray,
     o_std: np.ndarray,
     obs_clip: float = 10.0,
+    ablate_est_wtp: bool = True,
 ) -> dict[str, np.ndarray]:
-    """Pack actor attention weights + normalization stats into a float32 dict."""
-    linears = [m for m in model.actor_mlp if isinstance(m, nn.Linear)]
+    """Pack two-head actor attention weights + normalization stats into a float32 dict."""
+    trunk_linears = [m for m in model.actor_trunk if isinstance(m, nn.Linear)]
     payload: dict[str, np.ndarray] = {
         "g_mean": np.asarray(g_mean, dtype=np.float32),
         "g_std": np.asarray(g_std, dtype=np.float32),
         "o_mean": np.asarray(o_mean, dtype=np.float32),
         "o_std": np.asarray(o_std, dtype=np.float32),
         "obs_clip": np.asarray([obs_clip], dtype=np.float32),
+        "ablate_est_wtp": np.asarray([1.0 if ablate_est_wtp else 0.0], dtype=np.float32),
         "W_opp": model.opp_enc.weight.detach().cpu().numpy().astype(np.float32),
         "b_opp": model.opp_enc.bias.detach().cpu().numpy().astype(np.float32),
         "W_q": model.query_proj.weight.detach().cpu().numpy().astype(np.float32),
         "b_q": model.query_proj.bias.detach().cpu().numpy().astype(np.float32),
     }
-    for idx, layer in enumerate(linears):
+    for idx, layer in enumerate(trunk_linears):
         payload[f"W{idx}"] = layer.weight.detach().cpu().numpy().astype(np.float32)
         payload[f"b{idx}"] = layer.bias.detach().cpu().numpy().astype(np.float32)
+    out_idx = len(trunk_linears)
+    payload[f"W{out_idx}"] = model.wtp_head.weight.detach().cpu().numpy().astype(np.float32)
+    payload[f"b{out_idx}"] = model.wtp_head.bias.detach().cpu().numpy().astype(np.float32)
+    payload["bid_head_w"] = model.bid_head.weight.detach().cpu().numpy().astype(np.float32)
+    payload["bid_head_b"] = model.bid_head.bias.detach().cpu().numpy().astype(np.float32)
     return payload
 
 
@@ -201,10 +236,19 @@ def export_attn_policy_npz(
     o_std: np.ndarray,
     path: str | Path = DEFAULT_ATTN_POLICY_PATH,
     obs_clip: float = 10.0,
+    ablate_est_wtp: bool = True,
 ) -> Path:
     out_path = Path(path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    payload = build_attn_weights_dict(model, g_mean, g_std, o_mean, o_std, obs_clip=obs_clip)
+    payload = build_attn_weights_dict(
+        model,
+        g_mean,
+        g_std,
+        o_mean,
+        o_std,
+        obs_clip=obs_clip,
+        ablate_est_wtp=ablate_est_wtp,
+    )
     np.savez(out_path, **payload)
     return out_path
 
@@ -223,6 +267,31 @@ def _norm_obs(
     return gx, ox
 
 
+def _randomize_opponent_params(opp: Any, rng: random.Random, scale: float = 0.18) -> None:
+    """Jitter scalar strategy parameters within bounds for procedural opponent diversity."""
+    params = getattr(opp, "params", None)
+    if params is None or not hasattr(params, "get_bounds") or not hasattr(params, "to_vector"):
+        return
+    try:
+        bounds = params.get_bounds()
+        vec = params.to_vector()
+    except Exception:
+        return
+    if not bounds or len(bounds) != len(vec):
+        return
+    jittered: list[float] = []
+    for val, (lo, hi) in zip(vec, bounds):
+        span = max(0.0, float(hi) - float(lo))
+        nv = max(float(lo), min(float(hi), float(val) + rng.gauss(0.0, scale * span)))
+        if isinstance(val, int) and not isinstance(val, bool):
+            nv = int(round(nv))
+        jittered.append(nv)
+    try:
+        opp.params = type(params).from_vector(jittered)
+    except Exception:
+        pass
+
+
 class AttentionAuctionEnv:
     """League-aware auction environment yielding `(global_vec, opp_mat, opp_mask)`."""
 
@@ -234,12 +303,20 @@ class AttentionAuctionEnv:
         proj_noise_std: float = 0.03,
         fixed_opponents: list[str] | None = None,
         fixed_marquee_pressure: float | None = None,
+        ablate_est_wtp: bool = True,
+        procedural_opponents: bool = True,
+        belief_sigma_range: tuple[float, float] = (0.0, 0.25),
+        stochastic_seasons: int = 16,
     ):
         self.base_pool = [p.copy() for p in pool]
         self.league_paths = list(league_paths or [])
         self.proj_noise_std = proj_noise_std
         self.fixed_opponents = fixed_opponents
         self.fixed_marquee_pressure = fixed_marquee_pressure
+        self.ablate_est_wtp = ablate_est_wtp
+        self.procedural_opponents = procedural_opponents
+        self.belief_sigma_range = belief_sigma_range
+        self.stochastic_seasons = stochastic_seasons
         self.non_rl_pool = [
             nm for nm in STRATEGY_REGISTRY if nm not in ("RLBidder", "RLAttentionBidder")
         ]
@@ -270,8 +347,8 @@ class AttentionAuctionEnv:
 
         mode_r = random.random()
         opps: list[Any] = []
-        if mode_r < 0.40:
-            # Mode 1 (40%): Elite 6-Way H2H / Tough Tables + League snapshots
+        if mode_r < 0.35:
+            # Mode 1 (35%): Elite 6-Way H2H / Tough Tables + League snapshots
             opps.append(instantiate("AdaptiveRecoveryManager", evolved=True))
             opps.append(instantiate("ShadowPriceBidder", evolved=True))
             remaining_slots = 3
@@ -290,8 +367,8 @@ class AttentionAuctionEnv:
                 else:
                     nm = cand_pool[k % len(cand_pool)]
                     opps.append(instantiate(nm, evolved=True))
-            mp = 1.0 if random.random() < 0.5 else random.uniform(1.1, 1.45)
-        elif mode_r < 0.75:
+            mp = 1.0 if random.random() < 0.4 else random.uniform(1.1, 1.5)
+        elif mode_r < 0.70:
             # Mode 2 (35%): Variable 6-10 Mixed Tables + occasional League snapshot
             fs = random.randint(6, 10)
             n_opps = fs - 1
@@ -308,14 +385,25 @@ class AttentionAuctionEnv:
                     )
                 else:
                     opps.append(instantiate(nm, evolved=True))
-            mp = 1.0 if random.random() < 0.5 else random.uniform(1.0, 1.4)
+            mp = 1.0 if random.random() < 0.45 else random.uniform(1.0, 1.45)
         else:
-            # Mode 3 (25%): High-Marquee-Pressure Variable Tables
+            # Mode 3 (30%): Procedural High-Pressure / Heterogeneous Tables
             fs = random.randint(6, 10)
             n_opps = fs - 1
-            chosen = random.sample(self.non_rl_pool, min(n_opps, len(self.non_rl_pool)))
-            opps = [instantiate(nm, evolved=True) for nm in chosen]
-            mp = random.uniform(1.2, 1.6)
+            chosen = [random.choice(self.non_rl_pool) for _ in range(n_opps)]
+            opps = [
+                instantiate(nm, evolved=(random.random() < 0.7))
+                for nm in chosen
+            ]
+            for idx, opp in enumerate(opps):
+                opp.name = f"{opp.name}_{idx}"
+            mp = random.uniform(1.15, 1.65)
+
+        if self.procedural_opponents:
+            rng = random.Random(random.getrandbits(64))
+            for opp in opps:
+                if not isinstance(opp, RLAttentionBidder) and random.random() < 0.75:
+                    _randomize_opponent_params(opp, rng, scale=0.18)
 
         if mp > 1.0:
             for opp in opps:
@@ -365,7 +453,11 @@ class AttentionAuctionEnv:
                 self._pending_player = player
                 self._pending_state = state
                 return extract_attention_obs(
-                    self._rl_agent, player, state, self._rl_agent._market
+                    self._rl_agent,
+                    player,
+                    state,
+                    self._rl_agent._market,
+                    ablate_est_wtp=self.ablate_est_wtp,
                 )
 
             sold, returned_players, _ = resolve_lot(
@@ -387,7 +479,24 @@ class AttentionAuctionEnv:
         for a in self._agents:
             a.reset()
 
-        self._current_lots = order_pool(self._build_episode_pool())
+        ep_pool = self._build_episode_pool()
+        if self.procedural_opponents and self.fixed_opponents is None:
+            b_lo, b_hi = self.belief_sigma_range
+            b_sig = random.uniform(b_lo, b_hi) if random.random() < 0.85 else 0.0
+            t_sig = random.uniform(0.0, 0.12)
+            r_sig = random.uniform(0.0, 0.09)
+            if b_sig > 0.0 or t_sig > 0.0 or r_sig > 0.0:
+                for opp in self._opp_agents:
+                    priv_pool = perturb_pool_for_opponent(
+                        ep_pool,
+                        rng=random.getrandbits(64),
+                        belief_sigma=b_sig,
+                        team_affinity_sigma=t_sig,
+                        role_affinity_sigma=r_sig,
+                    )
+                    wrap_agent_private_pool(opp, priv_pool)
+
+        self._current_lots = order_pool(ep_pool)
         self._lot_pool = []
         self._unsold = []
         self._rnd = 1
@@ -408,10 +517,12 @@ class AttentionAuctionEnv:
         return obs
 
     def step(
-        self, action_val: float
+        self, action_val: float, bid_flag: int | None = None
     ) -> tuple[tuple[np.ndarray, np.ndarray, np.ndarray], float, bool, dict[str, Any]]:
         assert self._pending_player is not None and self._pending_state is not None
-        rl_wtp = action_to_wtp(action_val, self._rl_agent, self._pending_player)
+        rl_wtp = action_to_wtp(
+            action_val, self._rl_agent, self._pending_player, bid_flag=bid_flag
+        )
 
         sold, returned_players, fire_sale_names = resolve_lot(
             self._pending_player,
@@ -439,11 +550,23 @@ class AttentionAuctionEnv:
         if next_obs is not None:
             return next_obs, float(reward), False, {}
 
-        my_score = self._rl_agent.season_score()
-        opp_scores = [a.season_score() for a in self._opp_agents]
+        if self.stochastic_seasons > 0:
+            st_res = stochastic_season_scores(
+                self._agents,
+                n_seasons=self.stochastic_seasons,
+                seed=random.getrandbits(64),
+            )
+            my_score = st_res["expected_scores"][self._rl_agent.name]
+            opp_scores = [st_res["expected_scores"][a.name] for a in self._opp_agents]
+            won = float(st_res["win_shares"][self._rl_agent.name])
+        else:
+            my_score = self._rl_agent.season_score()
+            opp_scores = [a.season_score() for a in self._opp_agents]
+            best_opp_det = max(opp_scores) if opp_scores else my_score
+            won = 1.0 if my_score >= best_opp_det else 0.0
+
         best_opp = max(opp_scores) if opp_scores else my_score
         mean_opp = sum(opp_scores) / len(opp_scores) if opp_scores else my_score
-        won = 1.0 if my_score >= best_opp else 0.0
         rank_frac = (
             sum(1 for s in opp_scores if my_score > s) / len(opp_scores)
             if opp_scores
@@ -461,7 +584,8 @@ class AttentionAuctionEnv:
             - roster_pen
         )
         info = {
-            "won": bool(won),
+            "won": bool(won >= 0.5),
+            "win_share": float(won),
             "my_score": my_score,
             "best_opp_score": best_opp,
             "purse_remaining": self._rl_agent.purse,
@@ -487,7 +611,7 @@ def _collect_worker_rollout(task_args: tuple) -> dict[str, Any]:
         load_intel()
         _WORKER_INITIALIZED = True
 
-    pool, weights, std_val, n_steps, league_paths, seed = task_args
+    pool, weights, std_val, n_steps, league_paths, seed, ablate_est_wtp = task_args
     random.seed(seed)
     rng = np.random.default_rng(seed)
 
@@ -497,13 +621,22 @@ def _collect_worker_rollout(task_args: tuple) -> dict[str, Any]:
     o_std = weights["o_std"]
     obs_clip = float(weights["obs_clip"].item())
 
-    env = AttentionAuctionEnv(pool, league_paths=league_paths, proj_noise_std=0.03)
+    env = AttentionAuctionEnv(
+        pool,
+        league_paths=league_paths,
+        proj_noise_std=0.02,
+        ablate_est_wtp=ablate_est_wtp,
+        procedural_opponents=True,
+        belief_sigma_range=(0.0, 0.25),
+        stochastic_seasons=16,
+    )
     g_vec, o_mat, mask = env.reset()
 
     b_g = np.zeros((n_steps, ATTN_GLOBAL_DIM), dtype=np.float32)
     b_o = np.zeros((n_steps, MAX_OPPONENTS, OPP_FEATURE_DIM), dtype=np.float32)
     b_m = np.zeros((n_steps, MAX_OPPONENTS), dtype=np.float32)
-    b_acts = np.zeros((n_steps, 1), dtype=np.float32)
+    b_bids = np.zeros((n_steps,), dtype=np.float32)
+    b_acts = np.zeros((n_steps,), dtype=np.float32)
     b_rew = np.zeros((n_steps,), dtype=np.float32)
     b_done = np.zeros((n_steps,), dtype=np.float32)
 
@@ -517,18 +650,22 @@ def _collect_worker_rollout(task_args: tuple) -> dict[str, Any]:
         b_o[step] = ox
         b_m[step] = mask
 
-        mu = forward_attention_numpy(g_vec, o_mat, mask, weights)
+        logit_bid, mu = forward_attention_two_head_numpy(g_vec, o_mat, mask, weights)
+        clamped_logit = max(-20.0, min(20.0, logit_bid))
+        bid_prob = 1.0 / (1.0 + math.exp(-clamped_logit))
+        bid_act = 1 if rng.random() < bid_prob else 0
         act_raw = float(mu + rng.normal(0.0, std_val))
         act_clipped = max(-1.0, min(1.0, act_raw))
 
-        (next_g, next_o, next_m), rew, done, info = env.step(act_clipped)
-        b_acts[step, 0] = act_raw
+        (next_g, next_o, next_m), rew, done, info = env.step(act_clipped, bid_flag=bid_act)
+        b_bids[step] = float(bid_act)
+        b_acts[step] = act_raw
         b_rew[step] = rew
         b_done[step] = 1.0 if done else 0.0
         cur_rew += rew
 
         if done:
-            ep_wins.append(1.0 if info.get("won") else 0.0)
+            ep_wins.append(float(info.get("win_share", 1.0 if info.get("won") else 0.0)))
             ep_rewards.append(cur_rew)
             cur_rew = 0.0
             g_vec, o_mat, mask = env.reset()
@@ -540,6 +677,7 @@ def _collect_worker_rollout(task_args: tuple) -> dict[str, Any]:
         "g": b_g,
         "o": b_o,
         "m": b_m,
+        "bids": b_bids,
         "acts": b_acts,
         "rew": b_rew,
         "done": b_done,
@@ -552,15 +690,19 @@ def _collect_worker_rollout(task_args: tuple) -> dict[str, Any]:
 
 
 def collect_sharp_bc_dataset(
-    pool: list[dict], episodes: int = 80, seed: int = 42
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Collect (global, opp, mask, action) pairs from evolved ShadowPriceBidder."""
+    pool: list[dict],
+    episodes: int = 80,
+    seed: int = 42,
+    ablate_est_wtp: bool = True,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Collect (global, opp, mask, bid_target, wtp_target) pairs from ShadowPriceBidder."""
     rng = random.Random(seed)
     opp_choices = [nm for nm in STRATEGY_REGISTRY if nm not in ("RLBidder", "RLAttentionBidder")]
 
     g_list: list[np.ndarray] = []
     o_list: list[np.ndarray] = []
     m_list: list[np.ndarray] = []
+    b_list: list[float] = []
     a_list: list[float] = []
 
     for ep in range(episodes):
@@ -569,14 +711,22 @@ def collect_sharp_bc_dataset(
 
         def _rec_wtp(self_agent, player: dict, state: dict, rnd: int) -> float:
             raw_wtp = orig_wtp(player, state, rnd)
-            if self_agent.slots > 0 and self_agent.max_bid >= player.get("base_price", 0.5):
+            base_price = float(player.get("base_price", 0.5))
+            if self_agent.slots > 0 and self_agent.max_bid >= base_price:
                 gv, om, mk = extract_attention_obs(
-                    self_agent, player, state, self_agent._market
+                    self_agent,
+                    player,
+                    state,
+                    self_agent._market,
+                    ablate_est_wtp=ablate_est_wtp,
                 )
+                eff_wtp = self_agent._apply_team_premium(raw_wtp, player)
+                bid_target = 1.0 if eff_wtp >= base_price else 0.0
                 g_list.append(gv)
                 o_list.append(om)
                 m_list.append(mk)
-                a_list.append(wtp_to_action(raw_wtp, self_agent))
+                b_list.append(bid_target)
+                a_list.append(wtp_to_action(eff_wtp, self_agent) if bid_target > 0.5 else 0.0)
             return raw_wtp
 
         teacher.willingness_to_pay = types.MethodType(_rec_wtp, teacher)
@@ -591,18 +741,33 @@ def collect_sharp_bc_dataset(
             fs = rng.randint(6, 10)
             chosen = rng.sample([nm for nm in opp_choices if nm != "ShadowPriceBidder"], fs - 1)
             opps = [instantiate(nm, evolved=True) for nm in chosen]
-            if rng.random() < 0.5:
-                mp = rng.uniform(1.0, 1.5)
+            if rng.random() < 0.6:
+                mp = rng.uniform(1.0, 1.55)
                 for opp in opps:
                     if not isinstance(opp, PTAManager):
                         _wrap_marquee_pressure(opp, mp)
 
-        run_auction([p.copy() for p in pool], [teacher] + opps, verbose=False)
+        ep_pool = [p.copy() for p in pool]
+        if ep % 3 == 1:
+            b_sig = rng.uniform(0.08, 0.25)
+            for opp in opps:
+                _randomize_opponent_params(opp, rng, scale=0.15)
+                priv_pool = perturb_pool_for_opponent(
+                    ep_pool,
+                    rng=rng.getrandbits(64),
+                    belief_sigma=b_sig,
+                    team_affinity_sigma=0.08,
+                    role_affinity_sigma=0.06,
+                )
+                wrap_agent_private_pool(opp, priv_pool)
+
+        run_auction(ep_pool, [teacher] + opps, verbose=False)
 
     return (
         np.asarray(g_list, dtype=np.float32),
         np.asarray(o_list, dtype=np.float32),
         np.asarray(m_list, dtype=np.float32),
+        np.asarray(b_list, dtype=np.float32),
         np.asarray(a_list, dtype=np.float32).reshape(-1, 1),
     )
 
@@ -618,6 +783,7 @@ def evaluate_attn_policy(
     n_episodes: int = 30,
     seed: int = 2000,
     elite_only: bool = False,
+    ablate_est_wtp: bool = True,
 ) -> dict[str, float]:
     """Deterministic evaluation on fixed-seed variable-mixed or Elite 6-Way auctions."""
     fixed_opps = (
@@ -630,6 +796,9 @@ def evaluate_attn_policy(
         proj_noise_std=0.0,
         fixed_opponents=fixed_opps,
         fixed_marquee_pressure=1.0 if elite_only else None,
+        ablate_est_wtp=ablate_est_wtp,
+        procedural_opponents=False,
+        stochastic_seasons=0,
     )
     wins = 0
     scores: list[float] = []
@@ -645,14 +814,14 @@ def evaluate_attn_policy(
             info: dict = {}
             while not done:
                 gx, ox = _norm_obs(gv, om, g_mean, g_std, o_mean, o_std)
-                act = float(
-                    model.actor_mean(
-                        torch.from_numpy(gx).unsqueeze(0),
-                        torch.from_numpy(ox).unsqueeze(0),
-                        torch.from_numpy(mk).unsqueeze(0),
-                    ).item()
+                logit_bid, mu_wtp = model.actor_heads(
+                    torch.from_numpy(gx).unsqueeze(0),
+                    torch.from_numpy(ox).unsqueeze(0),
+                    torch.from_numpy(mk).unsqueeze(0),
                 )
-                (gv, om, mk), _, done, info = env.step(act)
+                bid_flag = 1 if float(logit_bid.item()) >= 0.0 else 0
+                act = float(mu_wtp.item())
+                (gv, om, mk), _, done, info = env.step(act, bid_flag=bid_flag)
             wins += int(info.get("won", False))
             scores.append(float(info.get("my_score", 0.0)))
             margins.append(float(info.get("my_score", 0.0) - info.get("best_opp_score", 0.0)))
@@ -682,19 +851,26 @@ def train_league_ppo(
     eval_every: int = 10,
     val_episodes: int = 30,
     seed: int = 42,
+    ablate_est_wtp: bool = True,
     policy_path: str | Path = DEFAULT_ATTN_POLICY_PATH,
     ckpt_path: str | Path = DEFAULT_ATTN_CKPT_PATH,
     history_path: str | Path = DEFAULT_ATTN_HISTORY_PATH,
     league_dir: str | Path = DEFAULT_LEAGUE_DIR,
 ) -> dict:
-    """Train RLAttentionBidder via Sharp BC + Parallel League Self-Play PPO."""
+    """Train Two-Head De-Leaked RLAttentionBidder via Sharp BC + Procedural League PPO."""
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
 
     t_start = time.perf_counter()
-    print(f"[Stage A] Collecting sharp ShadowPriceBidder BC dataset ({bc_episodes} episodes) …", flush=True)
-    g_raw, o_raw, m_raw, a_raw = collect_sharp_bc_dataset(pool, episodes=bc_episodes, seed=seed)
+    print(
+        f"[Stage A] Collecting sharp ShadowPriceBidder BC dataset "
+        f"({bc_episodes} episodes, ablate_est_wtp={ablate_est_wtp}) …",
+        flush=True,
+    )
+    g_raw, o_raw, m_raw, b_raw, a_raw = collect_sharp_bc_dataset(
+        pool, episodes=bc_episodes, seed=seed, ablate_est_wtp=ablate_est_wtp
+    )
 
     g_mean = g_raw.mean(axis=0).astype(np.float32)
     g_std = np.maximum(g_raw.std(axis=0), 0.05).astype(np.float32)
@@ -708,13 +884,20 @@ def train_league_ppo(
         o_std = np.ones((OPP_FEATURE_DIM,), dtype=np.float32)
 
     g_norm, o_norm = _norm_obs(g_raw, o_raw, g_mean, g_std, o_mean, o_std)
-    print(f"  Collected {len(g_raw)} samples in {time.perf_counter() - t_start:.1f}s", flush=True)
+    bid_rate = float(np.mean(b_raw)) if len(b_raw) > 0 else 0.0
+    print(
+        f"  Collected {len(g_raw)} samples (teacher bid_rate={bid_rate*100:.1f}%) "
+        f"in {time.perf_counter() - t_start:.1f}s",
+        flush=True,
+    )
 
     model = AttentionActorCritic()
     actor_params = (
         list(model.opp_enc.parameters())
         + list(model.query_proj.parameters())
-        + list(model.actor_mlp.parameters())
+        + list(model.actor_trunk.parameters())
+        + list(model.wtp_head.parameters())
+        + list(model.bid_head.parameters())
     )
     critic_params = (
         list(model.critic_opp_enc.parameters())
@@ -727,27 +910,43 @@ def train_league_ppo(
     bc_batch = 256
     for ep in range(bc_epochs):
         perm = np.random.permutation(n_bc)
-        losses = []
+        bce_losses: list[float] = []
+        wtp_losses: list[float] = []
         for start in range(0, n_bc, bc_batch):
             idx = perm[start: start + bc_batch]
-            pred = model.actor_mean(
+            logit_bid, pred_wtp = model.actor_heads(
                 torch.from_numpy(g_norm[idx]),
                 torch.from_numpy(o_norm[idx]),
                 torch.from_numpy(m_raw[idx]),
             )
-            loss = nn.functional.smooth_l1_loss(pred, torch.from_numpy(a_raw[idx]), beta=0.1)
+            tb = torch.from_numpy(b_raw[idx])
+            ta = torch.from_numpy(a_raw[idx])
+            bce_loss = nn.functional.binary_cross_entropy_with_logits(logit_bid, tb)
+            bid_pos = tb > 0.5
+            if bid_pos.any():
+                wtp_loss = nn.functional.smooth_l1_loss(pred_wtp[bid_pos], ta[bid_pos], beta=0.1)
+            else:
+                wtp_loss = torch.zeros((), dtype=torch.float32)
+            loss = bce_loss + wtp_loss
             bc_opt.zero_grad()
             loss.backward()
             bc_opt.step()
-            losses.append(float(loss.item()))
+            bce_losses.append(float(bce_loss.item()))
+            wtp_losses.append(float(wtp_loss.item()))
         if (ep + 1) % 6 == 0 or ep == bc_epochs - 1:
-            print(f"  BC epoch {ep+1:>2}/{bc_epochs}  huber={np.mean(losses):.5f}", flush=True)
+            print(
+                f"  BC epoch {ep+1:>2}/{bc_epochs}  bce={np.mean(bce_losses):.5f}  "
+                f"huber={np.mean(wtp_losses):.5f}",
+                flush=True,
+            )
 
     val_mix0 = evaluate_attn_policy(
-        model, pool, g_mean, g_std, o_mean, o_std, n_episodes=val_episodes, seed=2000, elite_only=False
+        model, pool, g_mean, g_std, o_mean, o_std,
+        n_episodes=val_episodes, seed=2000, elite_only=False, ablate_est_wtp=ablate_est_wtp,
     )
     val_el0 = evaluate_attn_policy(
-        model, pool, g_mean, g_std, o_mean, o_std, n_episodes=val_episodes, seed=3000, elite_only=True
+        model, pool, g_mean, g_std, o_mean, o_std,
+        n_episodes=val_episodes, seed=3000, elite_only=True, ablate_est_wtp=ablate_est_wtp,
     )
     print(
         f"[Eval @ BC] mixed_wr={val_mix0['win_rate']*100:.1f}% ({val_mix0['avg_score']:.0f}) | "
@@ -759,24 +958,37 @@ def train_league_ppo(
         return 0.45 * vm["win_rate"] + 0.55 * ve["win_rate"] + 0.05 * (ve["avg_score"] / 40000.0)
 
     best_score = _sel_metric(val_mix0, val_el0)
-    export_attn_policy_npz(model, g_mean, g_std, o_mean, o_std, policy_path)
+    export_attn_policy_npz(
+        model, g_mean, g_std, o_mean, o_std, policy_path, ablate_est_wtp=ablate_est_wtp
+    )
     Path(ckpt_path).parent.mkdir(parents=True, exist_ok=True)
     torch.save(
-        {"model": model.state_dict(), "g_mean": g_mean, "g_std": g_std, "o_mean": o_mean, "o_std": o_std},
+        {
+            "model": model.state_dict(),
+            "g_mean": g_mean,
+            "g_std": g_std,
+            "o_mean": o_mean,
+            "o_std": o_std,
+            "ablate_est_wtp": ablate_est_wtp,
+        },
         ckpt_path,
     )
 
     league_dir_p = Path(league_dir)
     league_dir_p.mkdir(parents=True, exist_ok=True)
     init_snap = league_dir_p / "snap_0.npz"
-    export_attn_policy_npz(model, g_mean, g_std, o_mean, o_std, init_snap)
+    export_attn_policy_npz(
+        model, g_mean, g_std, o_mean, o_std, init_snap, ablate_est_wtp=ablate_est_wtp
+    )
     league_paths: list[str] = [str(init_snap)]
 
     # Frozen BC anchor
     bc_opp_enc = copy.deepcopy(model.opp_enc).eval()
     bc_query_proj = copy.deepcopy(model.query_proj).eval()
-    bc_actor_mlp = copy.deepcopy(model.actor_mlp).eval()
-    for mod in (bc_opp_enc, bc_query_proj, bc_actor_mlp):
+    bc_actor_trunk = copy.deepcopy(model.actor_trunk).eval()
+    bc_wtp_head = copy.deepcopy(model.wtp_head).eval()
+    bc_bid_head = copy.deepcopy(model.bid_head).eval()
+    for mod in (bc_opp_enc, bc_query_proj, bc_actor_trunk, bc_wtp_head, bc_bid_head):
         for p in mod.parameters():
             p.requires_grad_(False)
 
@@ -797,12 +1009,16 @@ def train_league_ppo(
     minibatch_size = 256
     total_batch = workers * steps_per_worker
 
-    history: dict = {"bc_eval": {"mixed": val_mix0, "elite": val_el0}, "updates": []}
+    history: dict = {
+        "ablate_est_wtp": ablate_est_wtp,
+        "bc_eval": {"mixed": val_mix0, "elite": val_el0},
+        "updates": [],
+    }
     ep_wins: list[float] = []
     ep_rewards: list[float] = []
 
     print(
-        f"\n[Stage B] Parallel League PPO ({ppo_updates} updates × {workers} workers × {steps_per_worker} steps) …",
+        f"\n[Stage B] Parallel Procedural League PPO ({ppo_updates} updates × {workers} workers × {steps_per_worker} steps) …",
         flush=True,
     )
 
@@ -818,17 +1034,29 @@ def train_league_ppo(
                 optimizer.param_groups[0]["lr"] = 2e-5 + frac * (1.2e-4 - 2e-5)
                 optimizer.param_groups[1]["lr"] = 5e-5 + frac * (4e-4 - 5e-5)
 
-            weights_dict = build_attn_weights_dict(model, g_mean, g_std, o_mean, o_std)
+            weights_dict = build_attn_weights_dict(
+                model, g_mean, g_std, o_mean, o_std, ablate_est_wtp=ablate_est_wtp
+            )
             std_val = float(torch.exp(model.log_std).clamp(0.04, 0.25).item())
 
             tasks = [
-                (pool, weights_dict, std_val, steps_per_worker, league_paths, seed * 1000 + update * 10 + w)
+                (
+                    pool,
+                    weights_dict,
+                    std_val,
+                    steps_per_worker,
+                    league_paths,
+                    seed * 1000 + update * 10 + w,
+                    ablate_est_wtp,
+                )
                 for w in range(workers)
             ]
             worker_results = list(executor.map(_collect_worker_rollout, tasks))
 
             # Compute exact log_probs, values, and GAE per worker trajectory
-            all_g, all_o, all_m, all_acts, all_logp, all_adv, all_ret = [], [], [], [], [], [], []
+            all_g, all_o, all_m, all_bids, all_acts, all_logp, all_adv, all_ret = (
+                [], [], [], [], [], [], [], []
+            )
             with torch.no_grad():
                 for wr in worker_results:
                     ep_wins.extend(wr["ep_wins"])
@@ -837,8 +1065,9 @@ def train_league_ppo(
                     tg = torch.from_numpy(wr["g"])
                     to = torch.from_numpy(wr["o"])
                     tm = torch.from_numpy(wr["m"])
+                    tb = torch.from_numpy(wr["bids"])
                     ta = torch.from_numpy(wr["acts"])
-                    _, logp, _, vals = model.get_action_and_value(tg, to, tm, ta)
+                    _, _, logp, _, vals = model.get_action_and_value(tg, to, tm, tb, ta)
                     vals_np = vals.numpy()
 
                     next_val = float(
@@ -864,6 +1093,7 @@ def train_league_ppo(
                     all_g.append(wr["g"])
                     all_o.append(wr["o"])
                     all_m.append(wr["m"])
+                    all_bids.append(wr["bids"])
                     all_acts.append(wr["acts"])
                     all_logp.append(logp.numpy())
                     all_adv.append(adv)
@@ -872,6 +1102,7 @@ def train_league_ppo(
             t_g = torch.from_numpy(np.concatenate(all_g, axis=0))
             t_o = torch.from_numpy(np.concatenate(all_o, axis=0))
             t_m = torch.from_numpy(np.concatenate(all_m, axis=0))
+            t_bids = torch.from_numpy(np.concatenate(all_bids, axis=0))
             t_acts = torch.from_numpy(np.concatenate(all_acts, axis=0))
             t_logp = torch.from_numpy(np.concatenate(all_logp, axis=0))
             t_adv = torch.from_numpy(np.concatenate(all_adv, axis=0))
@@ -889,8 +1120,8 @@ def train_league_ppo(
                         nn.utils.clip_grad_norm_(critic_params, 0.5)
                         optimizer.step()
                     else:
-                        _, new_logp, entropy, new_val = model.get_action_and_value(
-                            t_g[mb], t_o[mb], t_m[mb], t_acts[mb]
+                        _, _, new_logp, entropy, new_val = model.get_action_and_value(
+                            t_g[mb], t_o[mb], t_m[mb], t_bids[mb], t_acts[mb]
                         )
                         ratio = torch.exp(new_logp - t_logp[mb])
                         mb_adv = t_adv[mb]
@@ -907,9 +1138,13 @@ def train_league_ppo(
                             bc_fused = model._encode_set(
                                 t_g[mb], t_o[mb], t_m[mb], bc_opp_enc, bc_query_proj
                             )
-                            bc_mu = torch.tanh(bc_actor_mlp(bc_fused))
-                        cur_mu = model.actor_mean(t_g[mb], t_o[mb], t_m[mb])
-                        kl_loss = nn.functional.mse_loss(cur_mu, bc_mu)
+                            bc_h = bc_actor_trunk(bc_fused)
+                            bc_mu = torch.tanh(bc_wtp_head(bc_h))
+                            bc_logit_bid = bc_bid_head(bc_h).squeeze(-1)
+                        cur_logit_bid, cur_mu = model.actor_heads(t_g[mb], t_o[mb], t_m[mb])
+                        kl_loss = nn.functional.mse_loss(cur_mu, bc_mu) + 0.5 * nn.functional.mse_loss(
+                            torch.sigmoid(cur_logit_bid), torch.sigmoid(bc_logit_bid)
+                        )
 
                         loss = pg_loss - ent_coef * ent_loss + vf_coef * v_loss + kl_coef * kl_loss
                         optimizer.zero_grad()
@@ -931,11 +1166,11 @@ def train_league_ppo(
             if update % eval_every == 0 or update == ppo_updates:
                 vm = evaluate_attn_policy(
                     model, pool, g_mean, g_std, o_mean, o_std,
-                    n_episodes=val_episodes, seed=2000, elite_only=False,
+                    n_episodes=val_episodes, seed=2000, elite_only=False, ablate_est_wtp=ablate_est_wtp,
                 )
                 ve = evaluate_attn_policy(
                     model, pool, g_mean, g_std, o_mean, o_std,
-                    n_episodes=val_episodes, seed=3000, elite_only=True,
+                    n_episodes=val_episodes, seed=3000, elite_only=True, ablate_est_wtp=ablate_est_wtp,
                 )
                 rec["val_mixed"] = vm
                 rec["val_elite"] = ve
@@ -943,15 +1178,26 @@ def train_league_ppo(
                 marker = ""
                 if metric >= best_score:
                     best_score = metric
-                    export_attn_policy_npz(model, g_mean, g_std, o_mean, o_std, policy_path)
+                    export_attn_policy_npz(
+                        model, g_mean, g_std, o_mean, o_std, policy_path, ablate_est_wtp=ablate_est_wtp
+                    )
                     torch.save(
-                        {"model": model.state_dict(), "g_mean": g_mean, "g_std": g_std, "o_mean": o_mean, "o_std": o_std},
+                        {
+                            "model": model.state_dict(),
+                            "g_mean": g_mean,
+                            "g_std": g_std,
+                            "o_mean": o_mean,
+                            "o_std": o_std,
+                            "ablate_est_wtp": ablate_est_wtp,
+                        },
                         ckpt_path,
                     )
                     marker = " [SAVED BEST]"
                     if not is_warmup:
                         snap_p = league_dir_p / f"snap_{update}.npz"
-                        export_attn_policy_npz(model, g_mean, g_std, o_mean, o_std, snap_p)
+                        export_attn_policy_npz(
+                            model, g_mean, g_std, o_mean, o_std, snap_p, ablate_est_wtp=ablate_est_wtp
+                        )
                         league_paths.append(str(snap_p))
                         if len(league_paths) > 4:
                             league_paths = league_paths[-4:]
@@ -991,6 +1237,10 @@ def main():
     parser.add_argument("--eval-every", type=int, default=10)
     parser.add_argument("--val-episodes", type=int, default=30)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--policy-path", type=str, default=str(DEFAULT_ATTN_POLICY_PATH))
+    parser.add_argument("--ckpt-path", type=str, default=str(DEFAULT_ATTN_CKPT_PATH))
+    parser.add_argument("--history-path", type=str, default=str(DEFAULT_ATTN_HISTORY_PATH))
+    parser.add_argument("--league-dir", type=str, default=str(DEFAULT_LEAGUE_DIR))
     args = parser.parse_args()
 
     register_pta_strategies()
@@ -1008,6 +1258,10 @@ def main():
         eval_every=args.eval_every,
         val_episodes=args.val_episodes,
         seed=args.seed,
+        policy_path=args.policy_path,
+        ckpt_path=args.ckpt_path,
+        history_path=args.history_path,
+        league_dir=args.league_dir,
     )
 
 

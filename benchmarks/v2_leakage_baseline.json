@@ -1,0 +1,410 @@
+{
+  "meta": {
+    "pool_size": 158,
+    "n_auctions": 30,
+    "n_ablation": 20,
+    "stochastic_seasons": 64,
+    "field_range": [
+      6,
+      10
+    ],
+    "seed": 42,
+    "elapsed_s": 755.99
+  },
+  "strategies": {
+    "RLAttentionBidder": {
+      "strategy": "RLAttentionBidder",
+      "policy_path": "D:\\personal AI projects\\auction-strategies\\models\\rl_attn_v2_baseline.npz",
+      "NAR_ID": 0.6097,
+      "NAR_OOD": 0.486,
+      "GR_OOD": 0.7971,
+      "delta_OOD": 0.1237,
+      "NAR_Belief0.00": 0.4314,
+      "NAR_Belief0.15": 0.5092,
+      "NAR_Belief0.25": 0.6063,
+      "NAR_Belief0.30": 0.6288,
+      "delta_Belief": -0.1974,
+      "RobustScore": 0.5231,
+      "pass_rate_ID": 0.3985,
+      "pass_rate_OOD": 0.2888,
+      "suboptimal_t3_filler_rate_ID": 0.1389,
+      "suboptimal_t3_filler_rate_OOD": 0.1204,
+      "id_details": {
+        "n_auctions": 30,
+        "avg_field_size": 7.8,
+        "win_rate": 0.6666666666666666,
+        "nar": 0.6097222222222223,
+        "avg_score": 32603.28666666666,
+        "budget_utilization": 0.9898611111111111,
+        "pass_rate": 0.3984562150652116,
+        "suboptimal_t3_filler_rate": 0.1388888888888889,
+        "suboptimal_t3_early_rate": 0.06623931623931624,
+        "suboptimal_t3_optional_rate": 0.07264957264957266,
+        "avg_buys": 15.6
+      },
+      "ood_details": {
+        "n_auctions": 30,
+        "avg_field_size": 7.966666666666667,
+        "win_rate": 0.5520833333333334,
+        "nar": 0.48598606977513215,
+        "avg_score": 31850.952867081345,
+        "budget_utilization": 0.9866666666666665,
+        "pass_rate": 0.28878281622911695,
+        "suboptimal_t3_filler_rate": 0.12035010940919037,
+        "suboptimal_t3_early_rate": 0.0787746170678337,
+        "suboptimal_t3_optional_rate": 0.04157549234135667,
+        "avg_buys": 15.233333333333333
+      },
+      "belief_sweep": {
+        "0.00": {
+          "n_auctions": 30,
+          "avg_field_size": 8.233333333333333,
+          "win_rate": 0.5052083333333334,
+          "nar": 0.43140128968253966,
+          "avg_score": 32079.207409022118,
+          "budget_utilization": 0.9895138888888889,
+          "pass_rate": 0.370647407789528,
+          "suboptimal_t3_filler_rate": 0.15800865800865802,
+          "suboptimal_t3_early_rate": 0.09090909090909091,
+          "suboptimal_t3_optional_rate": 0.0670995670995671,
+          "avg_buys": 15.4
+        },
+        "0.15": {
+          "n_auctions": 30,
+          "avg_field_size": 8.233333333333333,
+          "win_rate": 0.5671875,
+          "nar": 0.5092195767195767,
+          "avg_score": 31899.016113631526,
+          "budget_utilization": 0.9881249999999999,
+          "pass_rate": 0.3352257366855907,
+          "suboptimal_t3_filler_rate": 0.15417558886509636,
+          "suboptimal_t3_early_rate": 0.09635974304068523,
+          "suboptimal_t3_optional_rate": 0.057815845824411134,
+          "avg_buys": 15.566666666666666
+        },
+        "0.25": {
+          "n_auctions": 30,
+          "avg_field_size": 8.233333333333333,
+          "win_rate": 0.6552083333333333,
+          "nar": 0.6063322585978834,
+          "avg_score": 32369.579665277524,
+          "budget_utilization": 0.9834722222222219,
+          "pass_rate": 0.35387368959345433,
+          "suboptimal_t3_filler_rate": 0.16274089935760172,
+          "suboptimal_t3_early_rate": 0.08137044967880086,
+          "suboptimal_t3_optional_rate": 0.08137044967880086,
+          "avg_buys": 15.566666666666666
+        },
+        "0.30": {
+          "n_auctions": 30,
+          "avg_field_size": 8.233333333333333,
+          "win_rate": 0.6739583333333333,
+          "nar": 0.6287960896164022,
+          "avg_score": 32769.723369283805,
+          "budget_utilization": 0.9835416666666666,
+          "pass_rate": 0.3134032303768773,
+          "suboptimal_t3_filler_rate": 0.13404255319148936,
+          "suboptimal_t3_early_rate": 0.08297872340425531,
+          "suboptimal_t3_optional_rate": 0.05106382978723404,
+          "avg_buys": 15.666666666666666
+        }
+      },
+      "leakage_index_audit": {
+        "baseline_id_nar": 0.7688,
+        "baseline_ood_pb_nar": 0.5444,
+        "groups": {
+          "opp_wtp_heuristics": {
+            "nar_id_full": 0.7688,
+            "nar_id_ablated": 0.5997,
+            "drop_id": 0.169,
+            "nar_ood_pb_full": 0.5444,
+            "nar_ood_pb_ablated": 0.5171,
+            "drop_ood_pb": 0.0273,
+            "leakage_index": 0.1417,
+            "flagged_leaky": false
+          },
+          "market_tape": {
+            "nar_id_full": 0.7688,
+            "nar_id_ablated": 0.8261,
+            "drop_id": -0.0574,
+            "nar_ood_pb_full": 0.5444,
+            "nar_ood_pb_ablated": 0.7721,
+            "drop_ood_pb": -0.2276,
+            "leakage_index": 0.1703,
+            "flagged_leaky": false
+          },
+          "lookahead_cliffs": {
+            "nar_id_full": 0.7688,
+            "nar_id_ablated": 0.4856,
+            "drop_id": 0.2831,
+            "nar_ood_pb_full": 0.5444,
+            "nar_ood_pb_ablated": 0.7596,
+            "drop_ood_pb": -0.2151,
+            "leakage_index": 0.4982,
+            "flagged_leaky": true
+          },
+          "shadow_price": {
+            "nar_id_full": 0.7688,
+            "nar_id_ablated": 0.3643,
+            "drop_id": 0.4044,
+            "nar_ood_pb_full": 0.5444,
+            "nar_ood_pb_ablated": 0.4149,
+            "drop_ood_pb": 0.1296,
+            "leakage_index": 0.2748,
+            "flagged_leaky": false
+          }
+        }
+      },
+      "exploitability_probe": {
+        "baseline_target_nar": 0.8,
+        "adversarial_target_nar": 0.9,
+        "target_nar_drop": -0.1,
+        "baseline_counter_win_rate": 0.0833,
+        "adversarial_counter_win_rate": 0.0,
+        "adversarial_counter_nar": -0.2,
+        "best_counter_theta": [
+          0.9671,
+          1.3869,
+          1.0758,
+          0.7284,
+          0.9,
+          2.698,
+          -0.1562,
+          0.9506
+        ]
+      }
+    },
+    "ShadowPriceBidder": {
+      "strategy": "ShadowPriceBidder",
+      "policy_path": null,
+      "NAR_ID": 0.1169,
+      "NAR_OOD": 0.1645,
+      "GR_OOD": 1.4074,
+      "delta_OOD": -0.0476,
+      "NAR_Belief0.00": 0.2581,
+      "NAR_Belief0.15": 0.2105,
+      "NAR_Belief0.25": 0.3062,
+      "NAR_Belief0.30": 0.4158,
+      "delta_Belief": -0.1577,
+      "RobustScore": 0.1383,
+      "pass_rate_ID": 0.5157,
+      "pass_rate_OOD": 0.4575,
+      "suboptimal_t3_filler_rate_ID": 0.1432,
+      "suboptimal_t3_filler_rate_OOD": 0.1596,
+      "id_details": {
+        "n_auctions": 30,
+        "avg_field_size": 7.766666666666667,
+        "win_rate": 0.23333333333333334,
+        "nar": 0.1168650793650794,
+        "avg_score": 31419.374999999996,
+        "budget_utilization": 0.985972222222222,
+        "pass_rate": 0.5156826568265682,
+        "suboptimal_t3_filler_rate": 0.14317180616740088,
+        "suboptimal_t3_early_rate": 0.1013215859030837,
+        "suboptimal_t3_optional_rate": 0.04185022026431718,
+        "avg_buys": 15.133333333333333
+      },
+      "ood_details": {
+        "n_auctions": 30,
+        "avg_field_size": 8.0,
+        "win_rate": 0.2708333333333333,
+        "nar": 0.1644711061507937,
+        "avg_score": 31105.762810772587,
+        "budget_utilization": 0.9779166666666667,
+        "pass_rate": 0.45749092794193885,
+        "suboptimal_t3_filler_rate": 0.15964523281596452,
+        "suboptimal_t3_early_rate": 0.10864745011086474,
+        "suboptimal_t3_optional_rate": 0.050997782705099776,
+        "avg_buys": 15.033333333333333
+      },
+      "belief_sweep": {
+        "0.00": {
+          "n_auctions": 30,
+          "avg_field_size": 7.766666666666667,
+          "win_rate": 0.3536458333333333,
+          "nar": 0.2580658895502646,
+          "avg_score": 31753.593215330344,
+          "budget_utilization": 0.9892361111111112,
+          "pass_rate": 0.49839862034983984,
+          "suboptimal_t3_filler_rate": 0.133630289532294,
+          "suboptimal_t3_early_rate": 0.09131403118040089,
+          "suboptimal_t3_optional_rate": 0.042316258351893093,
+          "avg_buys": 14.966666666666667
+        },
+        "0.15": {
+          "n_auctions": 30,
+          "avg_field_size": 7.766666666666667,
+          "win_rate": 0.31302083333333336,
+          "nar": 0.2104728835978836,
+          "avg_score": 31249.601364125847,
+          "budget_utilization": 0.984513888888889,
+          "pass_rate": 0.5010686297791499,
+          "suboptimal_t3_filler_rate": 0.16703786191536749,
+          "suboptimal_t3_early_rate": 0.12026726057906459,
+          "suboptimal_t3_optional_rate": 0.0467706013363029,
+          "avg_buys": 14.966666666666667
+        },
+        "0.25": {
+          "n_auctions": 30,
+          "avg_field_size": 7.766666666666667,
+          "win_rate": 0.3963541666666667,
+          "nar": 0.306156994047619,
+          "avg_score": 31616.836816517043,
+          "budget_utilization": 0.9818055555555553,
+          "pass_rate": 0.4857567500619272,
+          "suboptimal_t3_filler_rate": 0.11920529801324503,
+          "suboptimal_t3_early_rate": 0.0772626931567329,
+          "suboptimal_t3_optional_rate": 0.04194260485651214,
+          "avg_buys": 15.1
+        },
+        "0.30": {
+          "n_auctions": 30,
+          "avg_field_size": 7.766666666666667,
+          "win_rate": 0.48854166666666665,
+          "nar": 0.41577959656084656,
+          "avg_score": 32000.75480348064,
+          "budget_utilization": 0.9849999999999998,
+          "pass_rate": 0.4657048848392812,
+          "suboptimal_t3_filler_rate": 0.1328976034858388,
+          "suboptimal_t3_early_rate": 0.09586056644880174,
+          "suboptimal_t3_optional_rate": 0.037037037037037035,
+          "avg_buys": 15.3
+        }
+      },
+      "exploitability_probe": {
+        "baseline_target_nar": 0.4,
+        "adversarial_target_nar": 0.6,
+        "target_nar_drop": -0.2,
+        "baseline_counter_win_rate": 0.0833,
+        "adversarial_counter_win_rate": 0.0,
+        "adversarial_counter_nar": -0.2,
+        "best_counter_theta": [
+          1.8,
+          1.4853,
+          1.0032,
+          0.6174,
+          1.8636,
+          0.0,
+          0.2148,
+          1.4162
+        ]
+      }
+    },
+    "AdaptiveRecoveryManager": {
+      "strategy": "AdaptiveRecoveryManager",
+      "policy_path": null,
+      "NAR_ID": 0.6908,
+      "NAR_OOD": 0.639,
+      "GR_OOD": 0.925,
+      "delta_OOD": 0.0518,
+      "NAR_Belief0.00": 0.5749,
+      "NAR_Belief0.15": 0.5829,
+      "NAR_Belief0.25": 0.6068,
+      "NAR_Belief0.30": 0.6099,
+      "delta_Belief": -0.035,
+      "RobustScore": 0.6465,
+      "pass_rate_ID": 0.4284,
+      "pass_rate_OOD": 0.3974,
+      "suboptimal_t3_filler_rate_ID": 0.024,
+      "suboptimal_t3_filler_rate_OOD": 0.0496,
+      "id_details": {
+        "n_auctions": 30,
+        "avg_field_size": 7.8,
+        "win_rate": 0.7333333333333333,
+        "nar": 0.6907936507936508,
+        "avg_score": 32955.83666666666,
+        "budget_utilization": 0.9640277777777778,
+        "pass_rate": 0.4284188034188034,
+        "suboptimal_t3_filler_rate": 0.023965141612200435,
+        "suboptimal_t3_early_rate": 0.004357298474945534,
+        "suboptimal_t3_optional_rate": 0.0196078431372549,
+        "avg_buys": 15.3
+      },
+      "ood_details": {
+        "n_auctions": 30,
+        "avg_field_size": 8.1,
+        "win_rate": 0.6859375,
+        "nar": 0.6390184771825396,
+        "avg_score": 33110.818381079516,
+        "budget_utilization": 0.9652083333333332,
+        "pass_rate": 0.3974293059125964,
+        "suboptimal_t3_filler_rate": 0.04956896551724138,
+        "suboptimal_t3_early_rate": 0.0021551724137931034,
+        "suboptimal_t3_optional_rate": 0.04741379310344827,
+        "avg_buys": 15.466666666666667
+      },
+      "belief_sweep": {
+        "0.00": {
+          "n_auctions": 30,
+          "avg_field_size": 8.066666666666666,
+          "win_rate": 0.6307291666666667,
+          "nar": 0.5748689649470899,
+          "avg_score": 32833.70402484328,
+          "budget_utilization": 0.9594444444444445,
+          "pass_rate": 0.40770901194353965,
+          "suboptimal_t3_filler_rate": 0.017057569296375266,
+          "suboptimal_t3_early_rate": 0.0021321961620469083,
+          "suboptimal_t3_optional_rate": 0.014925373134328358,
+          "avg_buys": 15.633333333333333
+        },
+        "0.15": {
+          "n_auctions": 30,
+          "avg_field_size": 8.066666666666666,
+          "win_rate": 0.6348958333333333,
+          "nar": 0.5828693369708995,
+          "avg_score": 32564.76326281668,
+          "budget_utilization": 0.9611805555555556,
+          "pass_rate": 0.4313153415998055,
+          "suboptimal_t3_filler_rate": 0.028199566160520606,
+          "suboptimal_t3_early_rate": 0.0021691973969631237,
+          "suboptimal_t3_optional_rate": 0.026030368763557483,
+          "avg_buys": 15.366666666666667
+        },
+        "0.25": {
+          "n_auctions": 30,
+          "avg_field_size": 8.066666666666666,
+          "win_rate": 0.6546875,
+          "nar": 0.6068005952380954,
+          "avg_score": 32920.68011051892,
+          "budget_utilization": 0.9583333333333335,
+          "pass_rate": 0.39968362773530186,
+          "suboptimal_t3_filler_rate": 0.025806451612903226,
+          "suboptimal_t3_early_rate": 0.0,
+          "suboptimal_t3_optional_rate": 0.025806451612903226,
+          "avg_buys": 15.5
+        },
+        "0.30": {
+          "n_auctions": 30,
+          "avg_field_size": 8.066666666666666,
+          "win_rate": 0.6572916666666667,
+          "nar": 0.6099140211640213,
+          "avg_score": 32899.193069653316,
+          "budget_utilization": 0.9579861111111111,
+          "pass_rate": 0.42176008115647984,
+          "suboptimal_t3_filler_rate": 0.025974025974025976,
+          "suboptimal_t3_early_rate": 0.008658008658008658,
+          "suboptimal_t3_optional_rate": 0.017316017316017316,
+          "avg_buys": 15.4
+        }
+      },
+      "exploitability_probe": {
+        "baseline_target_nar": 0.7,
+        "adversarial_target_nar": 0.8,
+        "target_nar_drop": -0.1,
+        "baseline_counter_win_rate": 0.0,
+        "adversarial_counter_win_rate": 0.0,
+        "adversarial_counter_nar": -0.2,
+        "best_counter_theta": [
+          1.2056,
+          1.1266,
+          1.131,
+          0.732,
+          0.9147,
+          0.2134,
+          0.2234,
+          1.25
+        ]
+      }
+    }
+  }
+}

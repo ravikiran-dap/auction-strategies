@@ -10,6 +10,7 @@ Zero `torch` or `gymnasium` dependency at runtime so `main.py` and `server.py`
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -27,18 +28,30 @@ DEFAULT_ATTN_POLICY_PATH = Path(__file__).resolve().parent.parent / "models" / "
 _WEIGHTS_CACHE: dict[tuple[str, float], dict[str, np.ndarray]] = {}
 
 
-def action_to_wtp(action_val: float, agent: Manager, player: dict) -> float:
-    """Convert normalized continuous RL action in [-1, 1] to WTP in ₹Cr."""
+def action_to_wtp(
+    action_val: float,
+    agent: Manager,
+    player: dict,
+    *,
+    bid_flag: int | None = None,
+) -> float:
+    """Convert normalized continuous RL action in [-1, 1] (and optional 2-head bid_flag) to WTP in ₹Cr."""
     if agent.slots <= 0:
         return 0.0
-    a = max(-1.0, min(1.0, float(action_val)))
-    if a <= -0.92:
+    if bid_flag is not None and bid_flag <= 0:
         return 0.0
-    wtp = agent.cash_per_slot * math.exp(1.8 * a)
+    a = max(-1.0, min(1.0, float(action_val)))
+    if bid_flag is None and a <= -0.92:
+        return 0.0
     im = intel_mult(player["player_name"])
     if im == 0.0:
+        if getattr(agent, "allow_zero_pass", False) or bid_flag is not None:
+            return 0.0
         return float(player.get("base_price", 0.5))
-    wtp *= im
+    wtp = agent.cash_per_slot * math.exp(1.8 * a) * im
+    if bid_flag is not None:
+        floor = float(player.get("base_price", 0.5))
+        wtp = max(floor, wtp)
     return min(wtp, agent.max_bid)
 
 
@@ -51,15 +64,17 @@ def wtp_to_action(wtp: float, agent: Manager) -> float:
 
 
 def load_policy_weights(path: str | Path | None = None) -> Optional[dict[str, np.ndarray]]:
-    """Load exported NumPy MLP policy weights, cached by (path, mtime)."""
-    p = Path(path) if path is not None else DEFAULT_POLICY_PATH
-    if not p.exists():
+    """Load exported NumPy MLP policy weights, cached by (abspath, mtime)."""
+    p_str = os.path.abspath(str(path)) if path is not None else str(DEFAULT_POLICY_PATH)
+    try:
+        mtime = os.stat(p_str).st_mtime
+    except OSError:
         return None
-    mtime = p.stat().st_mtime
-    key = (str(p.resolve()), mtime)
-    if key in _WEIGHTS_CACHE:
-        return _WEIGHTS_CACHE[key]
-    with np.load(p) as data:
+    key = (p_str, mtime)
+    cached = _WEIGHTS_CACHE.get(key)
+    if cached is not None:
+        return cached
+    with np.load(p_str) as data:
         weights = {k: np.array(data[k], dtype=np.float32) for k in data.files}
     _WEIGHTS_CACHE[key] = weights
     return weights
@@ -90,6 +105,7 @@ class RLBidder(PTAManager):
 
     params: RLBidderParams
     policy_path: Optional[str | Path] = field(default=None, repr=False)
+    allow_zero_pass: bool = True
 
     def willingness_to_pay(self, player: dict, state: dict, rnd: int) -> float:
         if self.slots == 0:
@@ -107,13 +123,13 @@ class RLBidder(PTAManager):
         return action_to_wtp(a, self, player)
 
 
-def forward_attention_numpy(
+def _encode_attention_numpy(
     global_vec: np.ndarray,
     opp_mat: np.ndarray,
     opp_mask: np.ndarray,
     weights: dict[str, np.ndarray],
-) -> float:
-    """Pure-NumPy set-attention + 2-layer Tanh MLP forward pass."""
+) -> np.ndarray:
+    """Pure-NumPy set-attention + 2-hidden-layer Tanh trunk returning final hidden state `h2`."""
     obs_clip = float(weights["obs_clip"].item()) if "obs_clip" in weights else 10.0
     gx = (global_vec - weights["g_mean"]) / (weights["g_std"] + 1e-8)
     gx = np.clip(gx, -obs_clip, obs_clip)
@@ -144,8 +160,35 @@ def forward_attention_numpy(
     fused = np.concatenate([gx, attn_ctx, max_pool]).astype(np.float32)
     h1 = np.tanh(fused @ weights["W0"].T + weights["b0"])
     h2 = np.tanh(h1 @ weights["W1"].T + weights["b1"])
+    return h2
+
+
+def forward_attention_numpy(
+    global_vec: np.ndarray,
+    opp_mat: np.ndarray,
+    opp_mask: np.ndarray,
+    weights: dict[str, np.ndarray],
+) -> float:
+    """Pure-NumPy set-attention + 2-layer Tanh MLP forward pass (continuous WTP head)."""
+    h2 = _encode_attention_numpy(global_vec, opp_mat, opp_mask, weights)
     out = np.tanh(h2 @ weights["W2"].T + weights["b2"])
     return float(out[0])
+
+
+def forward_attention_two_head_numpy(
+    global_vec: np.ndarray,
+    opp_mat: np.ndarray,
+    opp_mask: np.ndarray,
+    weights: dict[str, np.ndarray],
+) -> tuple[float, float]:
+    """Pure-NumPy two-head set-attention forward pass returning `(logit_bid, mu_wtp)`."""
+    h2 = _encode_attention_numpy(global_vec, opp_mat, opp_mask, weights)
+    mu_wtp = float(np.tanh(h2 @ weights["W2"].T + weights["b2"])[0])
+    if "bid_head_w" in weights:
+        logit_bid = float((h2 @ weights["bid_head_w"].T + weights["bid_head_b"])[0])
+    else:
+        logit_bid = 10.0 if mu_wtp > -0.92 else -10.0
+    return logit_bid, mu_wtp
 
 
 @dataclass
@@ -162,14 +205,23 @@ class RLAttentionBidder(PTAManager):
 
     params: RLAttentionBidderParams
     policy_path: Optional[str | Path] = field(default=None, repr=False)
+    allow_zero_pass: bool = True
 
     def willingness_to_pay(self, player: dict, state: dict, rnd: int) -> float:
         if self.slots == 0:
             return 0.0
-        g_vec, o_mat, o_mask = extract_attention_obs(
-            self, player, state, self._market
-        )
         p = self.policy_path if self.policy_path is not None else DEFAULT_ATTN_POLICY_PATH
         weights = load_policy_weights(p)
-        a = forward_attention_numpy(g_vec, o_mat, o_mask, weights) if weights is not None else 0.0
+        if weights is None:
+            return action_to_wtp(0.0, self, player)
+        ablate = bool("ablate_est_wtp" in weights and float(weights["ablate_est_wtp"].item()) > 0.5)
+        g_vec, o_mat, o_mask = extract_attention_obs(
+            self, player, state, self._market, ablate_est_wtp=ablate
+        )
+        if "bid_head_w" in weights:
+            logit_bid, mu_wtp = forward_attention_two_head_numpy(g_vec, o_mat, o_mask, weights)
+            if logit_bid < 0.0:
+                return 0.0
+            return action_to_wtp(mu_wtp, self, player, bid_flag=1)
+        a = forward_attention_numpy(g_vec, o_mat, o_mask, weights)
         return action_to_wtp(a, self, player)

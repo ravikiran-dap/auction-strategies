@@ -64,12 +64,15 @@ class PTAManager(Manager):
         price: float,
         buyer: str,
         cr_per_vorp: float,
+        dynamic_vorp: float | None = None,
     ) -> None:
         """
         Called after EVERY purchase (including purchases by opponents).
         Override in subclasses for post-sale adaptation.
         """
-        self._market.record_sale(player, price, buyer, cr_per_vorp)
+        self._market.record_sale(
+            player, price, buyer, cr_per_vorp, dynamic_vorp=dynamic_vorp
+        )
 
     def on_unsold(self, player: dict) -> None:
         """Called when a player goes unsold."""
@@ -220,8 +223,15 @@ class SquadCompletionBidder(PTAManager):
         super().reset()
         self._lost_t1_count = 0
 
-    def on_sale(self, player: dict, price: float, buyer: str, cr_per_vorp: float) -> None:
-        super().on_sale(player, price, buyer, cr_per_vorp)
+    def on_sale(
+        self,
+        player: dict,
+        price: float,
+        buyer: str,
+        cr_per_vorp: float,
+        dynamic_vorp: float | None = None,
+    ) -> None:
+        super().on_sale(player, price, buyer, cr_per_vorp, dynamic_vorp=dynamic_vorp)
         if buyer != self.name and player.get("tier") == 1:
             self._lost_t1_count += 1
 
@@ -408,8 +418,15 @@ class AdaptiveRecoveryManager(PTAManager):
         self._t1_remaining_est = 20
 
     # ── Event hooks ───────────────────────────────────────────────────────────
-    def on_sale(self, player: dict, price: float, buyer: str, cr_per_vorp: float) -> None:
-        super().on_sale(player, price, buyer, cr_per_vorp)
+    def on_sale(
+        self,
+        player: dict,
+        price: float,
+        buyer: str,
+        cr_per_vorp: float,
+        dynamic_vorp: float | None = None,
+    ) -> None:
+        super().on_sale(player, price, buyer, cr_per_vorp, dynamic_vorp=dynamic_vorp)
 
         # Track T1 depletion
         if player.get("tier") == 1:
@@ -589,6 +606,11 @@ class ShadowPriceBidder(PTAManager):
     """
 
     params: ShadowPriceBidderParams
+    allow_zero_pass: bool = True
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.allow_zero_pass = True
 
     def willingness_to_pay(self, player: dict, state: dict, rnd: int) -> float:
         if self.slots == 0:
@@ -596,6 +618,33 @@ class ShadowPriceBidder(PTAManager):
         p = self.params
 
         sig = extract_signals(self, player, state, self._market, compute_opp_standing=False)
+        im = intel_mult(player["player_name"])
+        if im == 0.0:
+            return 0.0
+
+        # Pass discipline: avoid burning open slots on early non-mandatory or sub-opportunity-cost T3 fillers
+        role = player["role"]
+        tier = int(player.get("tier", 3))
+        if sig.slot_reservation_delta > 0.0 and tier >= 3:
+            role_pool = state.get("pool_by_role", {}).get(role, [])
+            role_median = (
+                role_pool[len(role_pool) // 2]["projected_points"]
+                if role_pool
+                else 0.0
+            )
+            hurdle = max(sig.slot_reservation_delta * 1.10, sig.marginal_alt_mean * 0.78)
+            if self.mandatory == 0 and sig.marginal_season_score < hurdle:
+                return 0.0
+            if rnd == 1 and self.slots > 4:
+                n_agents = max(2, len(state.get("agent_states", {})))
+                total_open = sum(int(st.get("slots", 0)) for st in state.get("agent_states", {}).values())
+                has_supply = len(role_pool) > max(4, n_agents) and state.get("players_remaining", 0) > max(12, total_open * 1.05)
+                if has_supply and (
+                    player["projected_points"] < role_median
+                    or sig.marginal_season_score < sig.slot_reservation_delta * 1.15
+                ):
+                    return 0.0
+
         marginal_ratio = max(0.0, sig.marginal_season_score / max(1.0, sig.marginal_alt_mean))
 
         n_agents = max(2, len(state["agent_states"]))
@@ -633,9 +682,6 @@ class ShadowPriceBidder(PTAManager):
             wtp *= 1.06
 
         # Market intelligence: injury / form adjustment
-        im = intel_mult(player["player_name"])
-        if im == 0.0:
-            return player.get("base_price", 0.5)
         wtp *= im
 
         return self._desperation(wtp, state, rnd)

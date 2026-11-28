@@ -112,6 +112,8 @@ def run_monte_carlo(
     params_path: str | Path | None = None,
     verbose: bool = True,
     marquee_pressure: float = 1.0,
+    opponent_belief_sigma: float = 0.0,
+    stochastic_seasons: int = 0,
 ) -> dict[str, MCResult]:
     """
     Run exactly N independent auctions, each with field_size randomly
@@ -121,8 +123,22 @@ def run_monte_carlo(
     marquee_pressure: float >= 1.0.  When > 1.0, all STATIC (non-PTA) strategies
     apply this multiplier to their T1/T2 bids for the first 30 lots. This simulates
     human overbidding on marquee players for calibrating marquee_recovery_mult.
+    opponent_belief_sigma: when > 0.0, each manager receives an independent
+    mean-preserving private pool belief view without mutating shared ``pool``.
+    stochastic_seasons: when > 0, evaluates each auction across K vectorized
+    Gamma season draws (p_play = 1.0) via ``stochastic_season_scores()``.
     """
     from .pta_strategies import PTAManager as _PTAManager
+    if opponent_belief_sigma > 0.0 or stochastic_seasons > 0:
+        import numpy as _np
+        from .stochastic import (
+            perturb_pool_for_opponent,
+            stochastic_season_scores,
+            wrap_agent_private_pool,
+        )
+        _stoch_rng = _np.random.default_rng()
+    else:
+        _stoch_rng = None
 
     names = strategy_names or list(STRATEGY_REGISTRY.keys())
     if isinstance(field_size, tuple):
@@ -135,7 +151,7 @@ def run_monte_carlo(
         fs_label = str(fixed_fs)
         is_variable_fs = False
 
-    wins: dict[str, int] = {nm: 0 for nm in names}
+    wins: dict[str, float] = {nm: 0 for nm in names}
     participations: dict[str, int] = {nm: 0 for nm in names}
     scores: dict[str, list[float]] = {nm: [] for nm in names}
     purses: dict[str, list[float]] = {nm: [] for nm in names}
@@ -165,15 +181,38 @@ def run_monte_carlo(
                 if not isinstance(ag, _PTAManager):
                     _wrap_marquee_pressure(ag, marquee_pressure)
 
+        if opponent_belief_sigma > 0.0 and _stoch_rng is not None:
+            for ag in agents:
+                priv_pool = perturb_pool_for_opponent(
+                    pool,
+                    _stoch_rng,
+                    belief_sigma=opponent_belief_sigma,
+                )
+                wrap_agent_private_pool(ag, priv_pool)
+
         run_auction([p.copy() for p in pool], agents, verbose=False)
-        sim = {a.name: a.season_score() for a in agents}
-        winner = max(sim, key=sim.__getitem__)
-        for a in agents:
-            nm = a.name
-            participations[nm] += 1
-            scores[nm].append(sim[nm])
-            purses[nm].append(a.purse)
-        wins[winner] += 1   # exactly one winner per auction
+        if stochastic_seasons > 0:
+            sres = stochastic_season_scores(
+                agents,
+                n_seasons=stochastic_seasons,
+                seed=_stoch_rng,
+            )
+            sim = sres["expected_scores"]
+            for a in agents:
+                nm = a.name
+                participations[nm] += 1
+                scores[nm].append(sim[nm])
+                purses[nm].append(a.purse)
+                wins[nm] += sres["win_shares"][nm]
+        else:
+            sim = {a.name: a.season_score() for a in agents}
+            winner = max(sim, key=sim.__getitem__)
+            for a in agents:
+                nm = a.name
+                participations[nm] += 1
+                scores[nm].append(sim[nm])
+                purses[nm].append(a.purse)
+            wins[winner] += 1   # exactly one winner per auction
 
         # Collect team diversity metrics per agent
         for a in agents:

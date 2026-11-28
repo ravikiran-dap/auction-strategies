@@ -29,6 +29,28 @@ class SaleRecord:
     vorp_fair_price: float  # 0.5 + vorp * cr_per_vorp at time of sale
 
 
+def _resolve_vorp(
+    player: dict,
+    dynamic_vorp: float | None = None,
+    state: dict | None = None,
+) -> float:
+    """Resolve dynamic VORP when available, falling back to static player['vorp']."""
+    if dynamic_vorp is not None:
+        return float(dynamic_vorp)
+    if state is not None:
+        dyn_map = state.get("dynamic_vorp_map")
+        if dyn_map is not None:
+            pname = player.get("player_name", "")
+            if pname in dyn_map:
+                return float(dyn_map[pname])
+        rep_levels = state.get("dynamic_rep_levels")
+        if rep_levels is not None:
+            rep = rep_levels.get(player.get("role", "BAT"))
+            if rep is not None:
+                return max(0.0, float(player.get("projected_points", 0.0)) - float(rep))
+    return float(player.get("vorp", 0.0))
+
+
 # ── MarketAnalyzer ────────────────────────────────────────────────────────────
 class MarketAnalyzer:
     """
@@ -58,15 +80,29 @@ class MarketAnalyzer:
         self._buyer_stats: dict[str, dict] = {}
 
     # ── Ingest ────────────────────────────────────────────────────────────────
+    def vorp_fair_price(
+        self,
+        player: dict,
+        cr_per_vorp: float,
+        *,
+        dynamic_vorp: float | None = None,
+        state: dict | None = None,
+    ) -> float:
+        """Compute fair price from dynamic VORP (when provided) or static player VORP."""
+        vorp = _resolve_vorp(player, dynamic_vorp=dynamic_vorp, state=state)
+        return max(0.5, 0.5 + vorp * max(0.0, float(cr_per_vorp)))
+
     def record_sale(
         self,
         player: dict,
         price: float,
         buyer: str,
         cr_per_vorp: float,
+        dynamic_vorp: float | None = None,
+        state: dict | None = None,
     ) -> None:
-        vorp = player.get("vorp", 0.0)
-        fair = 0.5 + vorp * cr_per_vorp
+        vorp = _resolve_vorp(player, dynamic_vorp=dynamic_vorp, state=state)
+        fair = self.vorp_fair_price(player, cr_per_vorp, dynamic_vorp=vorp)
         tier = int(player.get("tier", 3))
         role = player["role"]
         rec = SaleRecord(
@@ -77,7 +113,7 @@ class MarketAnalyzer:
             vorp=vorp,
             price=price,
             buyer=buyer,
-            vorp_fair_price=max(0.5, fair),
+            vorp_fair_price=fair,
         )
         self._sales.append(rec)
         self._recent.append(rec)
@@ -221,12 +257,20 @@ class MarketAnalyzer:
         stats = self._buyer_stats.get(buyer)
         return int(stats["count"]) if stats else 0
 
-    def expected_clearing_price(self, player: dict, cr_per_vorp: float) -> float:
+    def expected_clearing_price(
+        self,
+        player: dict,
+        cr_per_vorp: float,
+        *,
+        dynamic_vorp: float | None = None,
+        state: dict | None = None,
+    ) -> float:
         """Estimate market-adjusted clearing price for `player`."""
         base = float(player.get("base_price", 1.0))
-        vorp = float(player.get("vorp", 0.0))
         tier = int(player.get("tier", 3))
-        fair = max(0.5, 0.5 + vorp * max(0.0, cr_per_vorp))
+        fair = self.vorp_fair_price(
+            player, cr_per_vorp, dynamic_vorp=dynamic_vorp, state=state
+        )
         return max(base, fair * self.premium_ratio_for_tier(tier))
 
     def overdue_roles(self, remaining: list[dict]) -> list[str]:

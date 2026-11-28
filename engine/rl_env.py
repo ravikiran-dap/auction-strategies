@@ -42,6 +42,8 @@ class _RLPlaceholderParams(StrategyParams):
 class _RLPlaceholderAgent(PTAManager):
     """Holds purse, roster, MarketAnalyzer, and SquadBuilder state for the RL seat."""
 
+    allow_zero_pass: bool = True
+
     def willingness_to_pay(self, player: dict, state: dict, rnd: int) -> float:
         return 0.0
 
