@@ -235,7 +235,10 @@
     <div class="topbar-title">IPL Auction <span>Advisor</span></div>
     <div style="display:flex;gap:12px;align-items:center">
       <span style="font-size:11px;color:var(--text3)">Strategy:</span>
-      <select id="my-strategy-select" onchange="onStrategyChange(this.value)" title="Auto-populated from latest simulation. Run \`python main.py simulate\` to refresh." style="background:var(--surface2);border:1px solid var(--border);color:var(--text);border-radius:var(--radius-sm);padding:4px 8px;font-size:12px;max-width:260px">
+      <select id="my-strategy-select" onchange="onStrategyChange(this.value)" title="Auto-populated from latest simulation. Run \`python main.py simulate\` to refresh." style="background:var(--surface2);border:1px solid var(--border);color:var(--text);border-radius:var(--radius-sm);padding:4px 8px;font-size:12px;max-width:300px">
+        <option value="DynamicMath" data-sim="AutoResearchChampionBidder" selected>AutoResearchChampionBidder ★ (v3 Entity Transformer — #1 Overall)</option>
+        <option value="DynamicMath" data-sim="RLAttentionBidder">RLAttentionBidder</option>
+        <option value="PosArbitrageur" data-sim="ShadowPriceBidder">ShadowPriceBidder</option>
         <option value="NominGambler" data-sim="NominationGambler">NominGambler (offline fallback)</option>
         <option value="TierSniper" data-sim="TierSniper">TierSniper</option>
         <option value="DynamicMath" data-sim="ContextualEnsemble">DynamicMath</option>
@@ -498,14 +501,23 @@ function displayName(p) {
 const API = 'http://127.0.0.1:8080';
 let serverOnline = false;
 let mcInsights = {};
-let myStrategy = 'NominGambler';  // JS strategy key currently in use
-let mySimStrategy = '';           // Python strategy name shown in dropdown
+let myStrategy = 'DynamicMath';                    // JS strategy key currently in use
+let mySimStrategy = 'AutoResearchChampionBidder';    // Python strategy name shown in dropdown
 let activeOverrides = {};
 
 // ─── STRATEGY MAPPING ────────────────────────────────
 // Maps Python simulation strategy names → closest JS implementation key.
 // Dominant strategies drive the dropdown; JS equivalent computes live WTP.
 const STRATEGY_MC_MAP = {
+  AutoResearchChampionBidder: 'DynamicMath',
+  EntityTransformerBidder:    'DynamicMath',
+  HybridEntityBidder:         'DynamicMath',
+  CleanSignalsBidder:         'DynamicMath',
+  RLAttentionBidder:          'DynamicMath',
+  RLBidder:                   'DynamicMath',
+  ShadowPriceBidder:          'PosArbitrageur',
+  SquadCompletionBidder:      'PosArbitrageur',
+  AdaptiveRecoveryManager:    'DynamicMath',
   VampireGambler:         'NominGambler',
   NominationGambler:      'NominGambler',
   NominationFieldAdaptor: 'PosArbitrageur',
@@ -523,11 +535,13 @@ const STRATEGY_MC_MAP = {
   ContrarianArbitrageur:  'PosArbitrageur',
   FieldSniper:            'TierSniper',
   BudgetSweeper:          'ValueInvestor',
-  VampireGambler:         'NominGambler',
 };
 
-// What each JS strategy name means in plain English
+// What each strategy name means in plain English
 const STRATEGY_LABELS = {
+  AutoResearchChampionBidder: 'AutoResearch Champion ★ (v3 Entity Transformer — #1 Overall)',
+  RLAttentionBidder:          'RL Attention — Set-Attention PPO conditioned on rivals',
+  ShadowPriceBidder:          'Shadow Price — schedule Δscore + ₹1Cr shadow break-even',
   TierSniper:      'Tier Sniper — hunt elite T1 players aggressively',
   NominGambler:    'Nominate & Gamble — bid hard early, pass T2/T3',
   DynamicMath:     'Dynamic Math — scale bid by relative quality vs pool',
@@ -535,6 +549,47 @@ const STRATEGY_LABELS = {
   StarChaser:      'Star Chaser — all-in on first elite player seen',
   ValueInvestor:   'Value Investor — only bid up to VORP-implied fair value',
 };
+
+const FEATURED_STRATEGIES = [
+  { nm: 'AutoResearchChampionBidder', label: 'AutoResearchChampionBidder ★ (v3 Entity Transformer — #1 Overall)' },
+  { nm: 'RLAttentionBidder',          label: 'RLAttentionBidder' },
+  { nm: 'ShadowPriceBidder',          label: 'ShadowPriceBidder' },
+];
+
+function buildStrategyDropdown(sel) {
+  if (!sel) return;
+  const sorted = Object.entries(mcInsights)
+    .filter(([,s]) => s.win_rate > 0)
+    .sort(([,a],[,b]) => (b.win_rate||0) - (a.win_rate||0));
+  const top5 = sorted.slice(0, 5).map(([nm, s]) => ({ nm, wr: s.win_rate }));
+  const seen = new Set();
+  const ordered = [];
+
+  // Keep AutoResearchChampionBidder as top recommended option, plus RLAttentionBidder & ShadowPriceBidder
+  FEATURED_STRATEGIES.forEach(f => {
+    const mc = mcInsights[f.nm];
+    const wr = mc && mc.win_rate > 0 ? mc.win_rate : null;
+    ordered.push({ nm: f.nm, label: f.label, wr });
+    seen.add(f.nm);
+  });
+  top5.forEach(item => {
+    if (!seen.has(item.nm)) {
+      ordered.push({ nm: item.nm, label: item.nm, wr: item.wr });
+      seen.add(item.nm);
+    }
+  });
+
+  if (ordered.length) {
+    sel.innerHTML = ordered.map(item => {
+      const jsKey = STRATEGY_MC_MAP[item.nm] || 'DynamicMath';
+      const wrTxt = item.wr != null ? ` (${(item.wr * 100).toFixed(1)}%)` : '';
+      return `<option value="${jsKey}" data-sim="${item.nm}">${item.label}${wrTxt}</option>`;
+    }).join('');
+    mySimStrategy = ordered[0].nm;
+    myStrategy = STRATEGY_MC_MAP[mySimStrategy] || 'DynamicMath';
+    sel.selectedIndex = 0;
+  }
+}
 
 function getDominantBids(player, pool) {
   // Returns top-5 dominant MC strategies with their JS-equivalent WTP for this player
@@ -580,24 +635,8 @@ async function loadInsightsFromServer() {
     mcInsights = {};
     data.strategies.forEach(s => { mcInsights[s.name] = s; });
 
-    // Rebuild strategy dropdown from top-5 dominant strategies
-    const sorted = Object.entries(mcInsights)
-      .filter(([,s]) => s.win_rate > 0)
-      .sort(([,a],[,b]) => (b.win_rate||0) - (a.win_rate||0));
-    if (sorted.length) {
-      const top5 = sorted.slice(0, 5);
-      const sel = document.getElementById('my-strategy-select');
-      sel.innerHTML = top5.map(([nm, s], i) => {
-        const jsKey = STRATEGY_MC_MAP[nm] || 'DynamicMath';
-        const wr = (s.win_rate * 100).toFixed(1);
-        return `<option value="${jsKey}" data-sim="${nm}">${i===0?'★ ':''}${nm} (${wr}%)</option>`;
-      }).join('');
-      // Auto-select #1 dominant strategy
-      const [topName] = sorted[0];
-      mySimStrategy = topName;
-      myStrategy = STRATEGY_MC_MAP[topName] || 'DynamicMath';
-      sel.value = myStrategy;
-    }
+    // Rebuild strategy dropdown with AutoResearchChampionBidder #1 + top dominant strategies
+    buildStrategyDropdown(document.getElementById('my-strategy-select'));
     renderInsights();
   } catch { /* server offline */ }
 }
@@ -1453,7 +1492,13 @@ async function loadPTAAdvice(player) {
     roster: o.roster.map(r => r.p.player_name)
   }));
 
-  const strategies = ['SquadCompletionBidder', 'AdaptiveRecoveryManager'];
+  const strategies = [
+    'AutoResearchChampionBidder',
+    'RLAttentionBidder',
+    'ShadowPriceBidder',
+    'SquadCompletionBidder',
+    'AdaptiveRecoveryManager',
+  ];
   const results = await Promise.all(strategies.map(async strat => {
     try {
       const r = await fetch(API + '/api/advice', {
@@ -1483,12 +1528,18 @@ function renderPTAAdvice(results, player) {
   if (block) block.style.display = 'block';
   const maxBid = Math.max(...results.map(r => r.recommended_bid), 1);
   const labels = {
-    SquadCompletionBidder:  'Squad Completion ▸',
-    AdaptiveRecoveryManager:'Adaptive Recovery ▸',
+    AutoResearchChampionBidder: 'AutoResearch Champion ★ ▸',
+    RLAttentionBidder:          'RL Attention ▸',
+    ShadowPriceBidder:          'Shadow Price ▸',
+    SquadCompletionBidder:      'Squad Completion ▸',
+    AdaptiveRecoveryManager:    'Adaptive Recovery ▸',
   };
   const colors = {
-    SquadCompletionBidder:  'var(--green)',
-    AdaptiveRecoveryManager:'var(--purple)',
+    AutoResearchChampionBidder: 'var(--amber)',
+    RLAttentionBidder:          'var(--teal)',
+    ShadowPriceBidder:          'var(--blue)',
+    SquadCompletionBidder:      'var(--green)',
+    AdaptiveRecoveryManager:    'var(--purple)',
   };
   const basePr = player.base_price || 1.0;
   document.getElementById('pta-advice-rows').innerHTML = results.map(r => {
@@ -1692,24 +1743,8 @@ initData = async function() {
   // Populate mcInsights before server check so offline mode sees them
   if (Object.keys(_OFFLINE_INSIGHTS).length) {
     mcInsights = _OFFLINE_INSIGHTS;
-    const sorted = Object.entries(mcInsights)
-      .filter(([,s]) => s.win_rate > 0)
-      .sort(([,a],[,b]) => (b.win_rate||0) - (a.win_rate||0));
-    if (sorted.length) {
-      const top5 = sorted.slice(0,5);
-      const sel = document.getElementById('my-strategy-select');
-      if (sel) {
-        sel.innerHTML = top5.map(([nm,s],i) => {
-          const jsKey = STRATEGY_MC_MAP[nm] || 'DynamicMath';
-          const wr = (s.win_rate*100).toFixed(1);
-          return \`<option value="\${jsKey}" data-sim="\${nm}">\${i===0?'★ ':''}\${nm} (\${wr}%)</option>\`;
-        }).join('');
-        mySimStrategy = sorted[0][0];
-        myStrategy = STRATEGY_MC_MAP[sorted[0][0]] || 'DynamicMath';
-        sel.value = myStrategy;
-      }
-      renderInsights();
-    }
+    buildStrategyDropdown(document.getElementById('my-strategy-select'));
+    renderInsights();
   }
   await _orig_initData();
 };

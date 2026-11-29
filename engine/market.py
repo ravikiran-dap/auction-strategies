@@ -78,6 +78,7 @@ class MarketAnalyzer:
         self._lot_outcomes: deque[bool] = deque(maxlen=15)
         self._unsold_count: int = 0
         self._buyer_stats: dict[str, dict] = {}
+        self.recent_events: list[dict] = []
 
     # ── Ingest ────────────────────────────────────────────────────────────────
     def vorp_fair_price(
@@ -100,6 +101,8 @@ class MarketAnalyzer:
         cr_per_vorp: float,
         dynamic_vorp: float | None = None,
         state: dict | None = None,
+        buyer_rem_cps_ratio: float | None = None,
+        lot_progress: float | None = None,
     ) -> None:
         vorp = _resolve_vorp(player, dynamic_vorp=dynamic_vorp, state=state)
         fair = self.vorp_fair_price(player, cr_per_vorp, dynamic_vorp=vorp)
@@ -140,10 +143,57 @@ class MarketAnalyzer:
         if role in b["role_counts"]:
             b["role_counts"][role] += 1
 
-    def record_unsold(self, player: dict) -> None:
+        base_price = float(player.get("base_price", 1.0) or 1.0)
+        if buyer_rem_cps_ratio is None:
+            if state is not None and buyer in state.get("agent_states", {}):
+                st_b = state["agent_states"][buyer]
+                b_cps = float(st_b.get("purse", 0.0)) / max(1, int(st_b.get("slots", 1)))
+                buyer_cps_r = b_cps / 7.5
+            else:
+                est_rem_purse = max(0.0, 120.0 - float(b["total_spent"]))
+                est_rem_slots = max(1, 16 - int(b["count"]))
+                buyer_cps_r = (est_rem_purse / est_rem_slots) / 7.5
+        else:
+            buyer_cps_r = float(buyer_rem_cps_ratio)
+
+        if lot_progress is None:
+            if state is not None and "lot_idx" in state:
+                lp = min(1.0, float(state["lot_idx"]) / 160.0)
+            else:
+                lp = min(1.0, float(len(self._sales) + self._unsold_count) / 160.0)
+        else:
+            lp = float(lot_progress)
+
+        self.recent_events.append({
+            "sold": 1.0,
+            "tier": tier,
+            "hammer_to_base": price / max(0.5, base_price),
+            "hammer_to_dyn_vorp": ratio,
+            "buyer_rem_cps_ratio": buyer_cps_r,
+            "lot_progress": lp,
+        })
+        if len(self.recent_events) > 12:
+            self.recent_events.pop(0)
+
+    def record_unsold(self, player: dict, lot_progress: float | None = None) -> None:
         """Record an unsold lot outcome for market temperature tracking."""
         self._unsold_count += 1
         self._lot_outcomes.append(False)
+        lp = (
+            float(lot_progress)
+            if lot_progress is not None
+            else min(1.0, float(len(self._sales) + self._unsold_count) / 160.0)
+        )
+        self.recent_events.append({
+            "sold": 0.0,
+            "tier": int(player.get("tier", 3)),
+            "hammer_to_base": 0.0,
+            "hammer_to_dyn_vorp": 0.0,
+            "buyer_rem_cps_ratio": 0.0,
+            "lot_progress": lp,
+        })
+        if len(self.recent_events) > 12:
+            self.recent_events.pop(0)
 
     # ── Signals ───────────────────────────────────────────────────────────────
     @property

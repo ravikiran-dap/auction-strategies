@@ -520,7 +520,16 @@ if __name__ == "__main__":
     parser.add_argument(
         "--strategy",
         default="SquadCompletionBidder",
-        choices=["SquadCompletionBidder", "AdaptiveRecoveryManager"],
+        choices=[
+            "SquadCompletionBidder",
+            "AdaptiveRecoveryManager",
+            "AutoResearchChampionBidder",
+            "EntityTransformerBidder",
+            "HybridEntityBidder",
+            "CleanSignalsBidder",
+            "RLAttentionBidder",
+            "ShadowPriceBidder",
+        ],
         help="Strategy to test",
     )
     parser.add_argument(

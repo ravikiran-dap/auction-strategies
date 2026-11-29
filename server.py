@@ -30,14 +30,17 @@ from typing import Optional
 # ── Logging setup ─────────────────────────────────────────────────────────────
 # Advisor bot decisions are written to advisor.log (and echoed to stdout).
 # View live:  tail -f advisor.log
+_log_handlers: list[logging.Handler] = [logging.StreamHandler()]
+try:
+    _log_handlers.insert(0, logging.FileHandler("advisor.log"))
+except OSError:
+    pass
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
-    handlers=[
-        logging.FileHandler("advisor.log"),
-        logging.StreamHandler(),
-    ],
+    handlers=_log_handlers,
 )
 log = logging.getLogger("advisor")
 
@@ -47,15 +50,17 @@ from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from engine.entity_agent import register_entity_strategies as _register_entity
 from engine.export import load_pool, export_pool, export_insights
 from engine.intel import load_intel
 from engine.overrides import load_overrides, set_override, remove_override
 from engine.pta_strategies import register_pta_strategies as _register_pta
 from engine.strategies import STRATEGY_REGISTRY, load_params
 
-# Register PTA strategies (SCB, ARM, PersonaCounter) into the shared registry.
+# Register PTA and Track 4/5 Entity strategies into the shared registry.
 # Must run before any route handler that calls STRATEGY_REGISTRY.
 _register_pta()
+_register_entity()
 from engine.pool import build_pool, WeightedSeasonModel
 
 _POOL_PATH            = Path("player_pool.json")
@@ -113,7 +118,12 @@ def _init_db() -> None:
         conn.commit()
 
 
-_init_db()
+try:
+    _init_db()
+except (OSError, sqlite3.Error) as _db_err:
+    logging.getLogger("advisor").warning(
+        "SQLite DB init skipped (%s) — continuing in read-only mode", _db_err
+    )
 
 # ── Player market intelligence ────────────────────────────────────────────────
 # Load player_intel.json if present.  The registry is a module-level singleton
@@ -204,15 +214,27 @@ def caddy():
     return FileResponse(_HTML_DIR / "caddy.html")
 
 
+_POOL_CACHE: tuple[tuple[float, float], list[dict]] | None = None
+
+
 # ── Helpers ───────────────────────────────────────────────────────────────────
 def _get_pool() -> list[dict]:
+    global _POOL_CACHE
+    from engine.overrides import _DEFAULT_PATH as _DEFAULT_OVERRIDES_PATH, load_overrides, apply_overrides
+
     if not _POOL_PATH.exists():
         # Auto-generate with defaults on first request
         pool = build_pool(model=WeightedSeasonModel({"2024": 1.0}))
         export_pool(pool)
+
+    pool_mtime = _POOL_PATH.stat().st_mtime if _POOL_PATH.exists() else -1.0
+    ovr_mtime = _DEFAULT_OVERRIDES_PATH.stat().st_mtime if _DEFAULT_OVERRIDES_PATH.exists() else -1.0
+    cache_key = (pool_mtime, ovr_mtime)
+    if _POOL_CACHE is not None and _POOL_CACHE[0] == cache_key:
+        return _POOL_CACHE[1]
+
     pool = load_pool()
     # Always apply overrides.json so projected_points tweaks flow through to strategies
-    from engine.overrides import load_overrides, apply_overrides
     pool = apply_overrides(pool, overrides=load_overrides())
     # Enrich each player with their auction display name from player_master.json
     for p in pool:
@@ -221,6 +243,7 @@ def _get_pool() -> list[dict]:
             p["auction_name"] = m["name"]
         else:
             p["auction_name"] = p["player_name"]  # fallback: use csv_name as-is
+    _POOL_CACHE = (cache_key, pool)
     return pool
 
 
@@ -468,6 +491,82 @@ def get_playbook(strategy: str = "TierSniper", evolved: bool = False):
             "Never be the last bidder on a tier-1 player — buy the 2nd or 3rd in queue.",
             f"Your T1 ceiling is ₹{cap_cr:.0f}Cr. Walk away if the room exceeds it.",
         ]
+    elif strategy in (
+        "AutoResearchChampionBidder",
+        "EntityTransformerBidder",
+        "HybridEntityBidder",
+        "CleanSignalsBidder",
+    ):
+        arch_label = {
+            "AutoResearchChampionBidder": "v3 Set Transformer Champion (auto-dispatches best model)",
+            "EntityTransformerBidder": "2-layer Set Transformer over 5 raw entity sets",
+            "HybridEntityBidder": "ScheduleIndex + Pool/Opponent/SalesTape cross-attention",
+            "CleanSignalsBidder": "De-leaked global + surplus signals + opponent attention",
+        }[strategy]
+        advice["phases"] = [
+            {
+                "name": "Early Discipline (Lots 1–40)",
+                "condition": "High pool depth, open slots > 4",
+                "t1_action": "evaluate marginal C/VC schedule gain & rival purse pressure; bid up to neural WTP",
+                "other_action": "zero-pass gate skips low-VORP T3 fillers unless mandatory role need is scarce",
+            },
+            {
+                "name": "Surplus Deployment (Mid-Auction)",
+                "condition": "cash_per_slot exceeds starting pace (₹7.5Cr/slot)",
+                "t1_action": "aggressively deploy surplus into T1/T2 upgrades & uncovered schedule matches",
+                "other_action": "use Last-12 sales tape to spot buyer's market steals without overpaying",
+            },
+            {
+                "name": "Mandatory Completion (Endgame)",
+                "condition": "mandatory slots remain or pool thins",
+                "t1_action": "lock remaining top role upgrades within max_bid",
+                "other_action": "guarantee min_roster & all 4 roles cleanly (0 illegal squads; skips intel=0 injured)",
+            },
+        ]
+        advice["tips"] = [
+            f"Architecture: {arch_label} (<2ms pure-NumPy inference).",
+            "Pass discipline: expects 0.0 Cr (hard pass) on sub-replacement T3 fillers and injured (intel_mult=0) players.",
+            "C/VC & liquidity aware: automatically deploys stranded surplus cash into T1/T2 upgrades when rivals overspend early.",
+        ]
+    elif strategy in ("RLAttentionBidder", "RLBidder"):
+        is_attn = strategy == "RLAttentionBidder"
+        advice["phases"] = [
+            {
+                "name": "Opponent-Aware Opening",
+                "condition": "Opponents have active purses and role needs",
+                "t1_action": "condition WTP on opponent purse/role matrix + marginal schedule points" if is_attn else "use 68-feature auction & schedule signals for T1 valuation",
+                "other_action": "two-head pass gate filters low-upside T3 lots" if is_attn else "bid conservatively below fair VORP value",
+            },
+            {
+                "name": "Mid-to-Late Adaptation",
+                "condition": "Market mode shifts or slots narrow",
+                "t1_action": "scale bids with dynamic VORP and cash_per_slot headroom",
+                "other_action": "complete mandatory 13-player roster & 4-role floor",
+            },
+        ]
+        advice["tips"] = [
+            "Pure-NumPy PPO policy trained across variable 6–10 team fields and marquee-pressure regimes.",
+            "Respects injury intelligence (intel_mult=0 → pass) and franchise C/VC diversity.",
+        ]
+    elif strategy == "ShadowPriceBidder":
+        advice["phases"] = [
+            {
+                "name": "Marginal Value & Shadow Price",
+                "condition": "Sufficient role depth in remaining pool",
+                "t1_action": f"blend schedule Δseason_score with ₹1Cr shadow-price break-even (weight={p_dict.get('shadow_weight', 0.25):.2f})",
+                "other_action": "pass sub-opportunity-cost T3 fillers in Round 1 when slots > 4",
+            },
+            {
+                "name": "Shading & Role Cliff Capture",
+                "condition": "Top remaining player in role or rivals role-pressured",
+                "t1_action": "boost for role/franchise cliffs and rival denial; shade down when comfortably ahead",
+                "other_action": "deploy surplus liquidity smoothly when cash_per_slot > 1.1× starting pace",
+            },
+        ]
+        advice["tips"] = [
+            "Computes exact C/VC matchday marginal points via ScheduleIndex.",
+            "Applies 2nd-price opponent shading to avoid overpaying when rivals lack purse or role need.",
+        ]
     else:
         advice["tips"] = [
             "Bid proportionally to player VORP — higher VORP = higher ceiling.",
@@ -592,25 +691,24 @@ def post_advice(req: AdviceRequest):
             "roster_players": opp_players,
         }
 
-    my_slots    = max(0, 16 - len(my_roster_players))
+    my_slots     = max(0, 16 - len(my_roster_players))
     my_mandatory = max(0, 13 - len(my_roster_players))
-    my_avail    = max(0.0, req.my_purse - 1.0 * max(0, my_mandatory - 1))
-    opp_avail   = sum(
+    my_avail     = max(0.0, req.my_purse - 1.0 * max(0, my_mandatory - 1))
+    opp_avail    = sum(
         max(0.0, float(opp["purse"]) - 1.0 * max(0, agent_states[opp["name"]]["mandatory"] - 1))
         for opp in req.opponents if opp["name"] in agent_states
     )
-    rem_vorp = sum(p.get("vorp", 0.0) for p in remaining)
 
     # Include my own entry in agent_states so PTA helpers (_opp_wtp_max etc.) work
     agent_states["__me__"] = {
-        "purse":         req.my_purse,
-        "slots":         my_slots,
-        "mandatory":     my_mandatory,
-        "name":          "__me__",
+        "purse":          req.my_purse,
+        "slots":          my_slots,
+        "mandatory":      my_mandatory,
+        "name":           "__me__",
         "roster_players": my_roster_players,
     }
 
-    # Scale cr_per_vorp to the full expected field size.
+    # Scale liquidity and remaining demand to the full expected field size.
     # When Spring Boot sends fewer opponents than the actual field (or opponents=[]),
     # the naive total available cash underrepresents market liquidity, causing sale prices
     # to look like extreme "overbid" and breaking market_mode signals.  Extrapolate to
@@ -619,14 +717,82 @@ def post_advice(req: AdviceRequest):
     if n_teams_known < req.field_size and n_teams_known > 0:
         avg_avail_per_team = (my_avail + opp_avail) / n_teams_known
         scaled_avail = avg_avail_per_team * req.field_size
+        demand_scale = req.field_size / n_teams_known
     else:
         scaled_avail = my_avail + opp_avail
+        demand_scale = 1.0
+
+    # Dynamic Remaining-Demand VORP (mirrors engine/auction.py build_state())
+    roles = ("BAT", "BOWL", "AR", "WK")
+    role_req = {"BAT": 1, "BOWL": 1, "AR": 1, "WK": 1}
+    mand_demand = {r: 0 for r in roles}
+    non_mand_starter_slots = 0.0
+    for st in agent_states.values():
+        st_slots = int(st.get("slots", 0))
+        if st_slots <= 0:
+            continue
+        st_roster = st.get("roster_players", [])
+        st_role_counts = {r: 0 for r in roles}
+        for rp in st_roster:
+            rr = rp.get("role")
+            if rr in st_role_counts:
+                st_role_counts[rr] += 1
+        a_mand_role = 0
+        for r in roles:
+            need = max(0, role_req[r] - st_role_counts[r])
+            mand_demand[r] += need
+            a_mand_role += need
+        starter_rem = max(0, min(st_slots, max(0, 11 - len(st_roster))) - a_mand_role)
+        non_mand_starter_slots += starter_rem
+
+    if demand_scale != 1.0:
+        mand_demand = {r: int(round(mand_demand[r] * demand_scale)) for r in roles}
+        non_mand_starter_slots *= demand_scale
+
+    total_rem = len(remaining)
+    dynamic_rep_levels: dict[str, float] = {}
+    for r in roles:
+        r_pool = pool_by_role[r]
+        share = (len(r_pool) / total_rem) if total_rem > 0 else 0.25
+        d_r = mand_demand[r] + int(round(non_mand_starter_slots * share))
+        if not r_pool:
+            dynamic_rep_levels[r] = 0.0
+        elif d_r <= 0:
+            dynamic_rep_levels[r] = float(r_pool[0]["projected_points"])
+        elif d_r <= len(r_pool):
+            dynamic_rep_levels[r] = float(r_pool[d_r - 1]["projected_points"])
+        elif len(r_pool) < mand_demand[r]:
+            dynamic_rep_levels[r] = 0.0
+        else:
+            dynamic_rep_levels[r] = float(r_pool[-1]["projected_points"]) * 0.5
+
+    dynamic_vorp_map: dict[str, float] = {}
+    rem_dyn_vorp = 0.0
+    for r, r_pool in pool_by_role.items():
+        rep = dynamic_rep_levels.get(r, 0.0)
+        for p in r_pool:
+            dv = max(0.0, float(p["projected_points"]) - rep)
+            dynamic_vorp_map[p["player_name"]] = dv
+            rem_dyn_vorp += dv
+    for p in remaining:
+        pname = p["player_name"]
+        if pname not in dynamic_vorp_map:
+            r = p.get("role", "BAT")
+            rep = dynamic_rep_levels.get(r, 0.0)
+            dv = max(0.0, float(p["projected_points"]) - rep)
+            dynamic_vorp_map[pname] = dv
+            rem_dyn_vorp += dv
+
+    static_rem_vorp = sum(p.get("vorp", 0.0) for p in remaining)
+    rem_vorp = rem_dyn_vorp if rem_dyn_vorp > 1e-6 else static_rem_vorp
 
     state = {
-        "players_remaining": len(remaining),
-        "cr_per_vorp":       scaled_avail / rem_vorp if rem_vorp > 0 else 0.0,
-        "pool_by_role":      pool_by_role,
-        "agent_states":      agent_states,
+        "players_remaining":  total_rem,
+        "cr_per_vorp":        scaled_avail / rem_vorp if rem_vorp > 0 else 0.0,
+        "pool_by_role":       pool_by_role,
+        "dynamic_rep_levels": dynamic_rep_levels,
+        "dynamic_vorp_map":   dynamic_vorp_map,
+        "agent_states":       agent_states,
     }
 
     # Store this session's market rate so /api/advice/sold can use it.

@@ -23,9 +23,11 @@ import argparse
 import sys
 from pathlib import Path
 
-# Register PTA (dynamic) strategies into the global registry at startup
+# Register PTA (dynamic) and Track 4/5 Entity strategies into the global registry at startup
 from engine.pta_strategies import register_pta_strategies
+from engine.entity_agent import register_entity_strategies
 register_pta_strategies()
+register_entity_strategies()
 
 # Load player intel (injury/form) — makes intel_mult() active for all CLI runs
 from engine.intel import load_intel as _load_intel

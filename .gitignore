@@ -1,5 +1,6 @@
 engine/__pycache__/*
 __pycache__/
+autoresearch/__pycache__/
 tests/__pycache__/
 benchmarks/__pycache__/
 .venv/
@@ -7,4 +8,6 @@ advisor.db
 advisor.log
 removed_from_pool.json
 models/*.pt
+models/cand_*.npz
 models/league/
+models/league_tr4/

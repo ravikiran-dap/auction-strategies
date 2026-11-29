@@ -214,6 +214,14 @@ class RLAttentionBidder(PTAManager):
         weights = load_policy_weights(p)
         if weights is None:
             return action_to_wtp(0.0, self, player)
+        if (
+            "W_in_lot" in weights
+            or "W_tape" in weights
+            or ("g_mean" in weights and weights["g_mean"].shape[0] != 72)
+        ):
+            from .entity_agent import _evaluate_loaded_policy
+
+            return _evaluate_loaded_policy(self, player, state, weights)
         ablate = bool("ablate_est_wtp" in weights and float(weights["ablate_est_wtp"].item()) > 0.5)
         g_vec, o_mat, o_mask = extract_attention_obs(
             self, player, state, self._market, ablate_est_wtp=ablate

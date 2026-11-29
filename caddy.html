@@ -153,6 +153,16 @@
         <input id="manual-purse-input" placeholder="Override purse ₹Cr" type="number" step="0.5" min="0" style="flex:1;font-size:13px">
         <button class="secondary" onclick="overridePurse()" style="font-size:13px;padding:7px 12px">Set</button>
       </div>
+      <div style="margin-top:8px">
+        <div style="font-size:11px;color:var(--muted);margin-bottom:4px">CADDY STRATEGY</div>
+        <select id="caddy-strategy-select" onchange="onCaddyStrategyChange()" style="font-size:13px">
+          <option value="AutoResearchChampionBidder">AutoResearchChampionBidder ★ (v3 Entity Transformer — #1 Overall)</option>
+          <option value="SquadCompletionBidder" selected>SquadCompletionBidder (Default Human Caddy)</option>
+          <option value="RLAttentionBidder">RLAttentionBidder</option>
+          <option value="ShadowPriceBidder">ShadowPriceBidder</option>
+          <option value="AdaptiveRecoveryManager">AdaptiveRecoveryManager</option>
+        </select>
+      </div>
     </div>
   </div>
 
@@ -188,7 +198,7 @@
         <div class="amount" id="floor-display">₹0</div>
       </div>
       <div class="bid-box scb" style="cursor:pointer" onclick="refreshSCB()" title="Tap to refresh with your current state">
-        <label>⭐ SCB ceiling 🔄</label>
+        <label id="scb-label">⭐ SCB ceiling 🔄</label>
         <div class="amount" id="scb-display">—</div>
       </div>
       <div class="bid-box arm">
@@ -431,6 +441,31 @@ async function updateLiveCard(d) {
   }
 }
 
+const CADDY_STRATEGY_SHORT = {
+  AutoResearchChampionBidder: 'Champion ★',
+  SquadCompletionBidder:      'SCB',
+  RLAttentionBidder:          'RL-Attn',
+  ShadowPriceBidder:          'ShadowPrice',
+  AdaptiveRecoveryManager:    'ARM',
+};
+
+function selectedCaddyStrategy() {
+  const el = $('caddy-strategy-select');
+  return el ? el.value : 'SquadCompletionBidder';
+}
+
+function updateCaddyStrategyLabel() {
+  const lbl = $('scb-label');
+  if (!lbl) return;
+  const tag = CADDY_STRATEGY_SHORT[selectedCaddyStrategy()] || selectedCaddyStrategy();
+  lbl.textContent = `⭐ ${tag} ceiling 🔄`;
+}
+
+function onCaddyStrategyChange() {
+  updateCaddyStrategyLabel();
+  refreshSCB();
+}
+
 async function refreshSCB() {
   if (!S.lastLiveData || !S.connected) return;
   $('scb-loading').classList.remove('hidden');
@@ -439,6 +474,8 @@ async function refreshSCB() {
 }
 
 async function fetchSCBAdvice(liveData) {
+  const strat = selectedCaddyStrategy();
+  const stratTag = CADDY_STRATEGY_SHORT[strat] || strat;
   const myRosterNames = S.myRoster.map(e => e.name);
   const body = {
     player_name:  liveData.current_player,
@@ -446,7 +483,7 @@ async function fetchSCBAdvice(liveData) {
     my_purse:     S.myPurse,
     my_roster:    myRosterNames,
     opponents:    liveData.opponents || [],
-    strategy:     'SquadCompletionBidder',
+    strategy:     strat,
     evolved:      liveData.evolved !== false,
     tourney_id:   S.tourneyId,
     field_size:   liveData.field_size || 8,
@@ -471,12 +508,12 @@ async function fetchSCBAdvice(liveData) {
     $('my-max-display').textContent = fmt(myAvail());
 
     if (scbBid <= floor) {
-      setVerdict('pass', 'PASS', `SCB ceiling ${fmt(scbBid)} ≤ floor ${fmt(floor)}`);
+      setVerdict('pass', 'PASS', `${stratTag} ceiling ${fmt(scbBid)} ≤ floor ${fmt(floor)}`);
     } else if (scbBid > myAvail()) {
       setVerdict('pass', 'PASS — OVER BUDGET', `Need ${fmt(scbBid)} but max avail ${fmt(myAvail())}`);
     } else {
       const headroom = (scbBid - floor).toFixed(2);
-      setVerdict('bid', `BID UP TO ${fmt(scbBid)}`, `+₹${headroom}Cr headroom above floor`);
+      setVerdict('bid', `BID UP TO ${fmt(scbBid)}`, `+₹${headroom}Cr headroom above floor (${stratTag})`);
     }
   } catch (e) {
     $('scb-display').textContent = '—';

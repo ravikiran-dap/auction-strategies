@@ -35,6 +35,11 @@ from .strategies import (
     save_params,
 )
 from .auction import run_auction
+from .pta_strategies import register_pta_strategies
+from .entity_agent import register_entity_strategies
+
+register_pta_strategies()
+register_entity_strategies()
 
 # ── Result types ─────────────────────────────────────────────────────────────
 @dataclass
